@@ -51,21 +51,16 @@ async function testChpyLedger(browser, engine) {
     await page.locator('[data-tab="calendar"]').click();
     for (let step = 0; step < 6 && await page.locator('[data-date="2026-10-01"]').count() === 0; step += 1) await page.locator('[data-action="prev-month"]').click();
     await page.locator('[data-date="2026-10-01"]').click();
-    await page.getByRole("button", { name: "确认" }).click();
-    await page.locator("#confirmDividendForm").evaluate((form) => {
-      form.elements.actualDate.value = "2026-10-01";
-      form.elements.grossDividend.value = "4.31";
-      form.elements.taxAndFees.value = "1.08";
-      form.elements.netDividend.value = "3.23";
-    });
-    await page.locator("#confirmDividendForm").getByRole("button", { name: "确认已到账" }).click();
-    await page.waitForFunction(() => JSON.parse(localStorage.getItem("tangping-dividend.v1")).transactions.filter((tx) => tx.exDate === "2026-09-30" && tx.status === "received").length === 1);
+    assert.match(await page.locator(".calendar-events-panel").innerText(), /股息到账/);
+    assert.equal(await page.getByRole("button", { name: "确认" }).count(), 0);
     const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("tangping-dividend.v1")));
     const receipt = stored.transactions.find((tx) => tx.exDate === "2026-09-30");
-    assert.equal(receipt.netDividend, 3.23);
+    assert.equal(receipt.status, "received");
     assert.equal(receipt.grossDividend, 4.31);
+    assert.equal(receipt.taxAndFees, 0.43);
+    assert.equal(receipt.netDividend, 3.88);
+    assert.equal(receipt.autoWithheld, true);
     assert.equal(stored.transactions.filter((tx) => tx.exDate === "2026-09-30" && tx.status === "received").length, 1);
-    assert.ok(stored.transactions.some((tx) => tx.type === "dividend" && tx.status === "announced"));
     assert.equal(stored.transactions.find((tx) => tx.id === "buy").shares, 8);
     await page.locator('[data-tab="home"]').click();
     await page.screenshot({ path: `/opt/cursor/artifacts/chpy-${engine.toLowerCase()}-home.png`, fullPage: true });
@@ -73,9 +68,9 @@ async function testChpyLedger(browser, engine) {
       const saved = JSON.parse(localStorage.getItem("tangping-dividend.v1"));
       return { received: document.querySelector("[data-count-key='received-income']").dataset.countValue, rate: saved.settings.exchangeRate, net: saved.transactions.find((tx) => tx.exDate === "2026-09-30").netDividend };
     });
-    assert.equal(shown.net, 3.23);
+    assert.equal(shown.net, 3.88);
     assert.ok(Math.abs(Number(shown.received) - shown.net * shown.rate) < 0.02);
-    console.log(`PASS ${engine} CHPY: holding, cross-month receipt, CNY conversion; viewport simulation is not an iPhone`);
+    console.log(`PASS ${engine} CHPY: holding, auto 10% receipt, CNY conversion; viewport simulation is not an iPhone`);
   } finally { await context.close(); }
 }
 

@@ -196,7 +196,19 @@ for (const engine of ["Chromium", "WebKit"]) {
         await page.reload();
         await page.waitForSelector(".income-hero");
         const ledger = await page.evaluate(() => JSON.parse(localStorage.getItem("tangping-dividend.v1")));
-        for (const tx of fixture.transactions) assert.deepEqual(ledger.transactions.find(item => item.id === tx.id), tx);
+        const autoBooked = { "tiny-qndx": { grossDividend: 0.54, taxAndFees: 0.05, netDividend: 0.49 }, "tiny-schd": { grossDividend: 0.27, taxAndFees: 0.03, netDividend: 0.24 } };
+        for (const tx of fixture.transactions) {
+          const saved = ledger.transactions.find(item => item.id === tx.id);
+          if (autoBooked[tx.id]) {
+            assert.equal(saved.status, "received");
+            assert.equal(saved.autoWithheld, true);
+            assert.equal(saved.grossDividend, autoBooked[tx.id].grossDividend);
+            assert.equal(saved.taxAndFees, autoBooked[tx.id].taxAndFees);
+            assert.equal(saved.netDividend, autoBooked[tx.id].netDividend);
+          } else {
+            assert.deepEqual(saved, tx);
+          }
+        }
         assert.deepEqual(errors, []);
       } finally { await context.close(); }
     }

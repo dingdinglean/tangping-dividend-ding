@@ -1,6 +1,6 @@
-import { configureMarketEndpoint, refreshSnapshot, fetchUsdCnyRate, fetchAlphaQuote, fetchAlphaDividends, fetchAlphaMonthlyAdjustedDividends, fetchAlphaOverviewDividend, wait } from "./market-data.js?v=7.7.7";
-import { latestCompletedUsTradingSession } from "./market-calendar.js?v=7.7.7";
-import { APP_VERSION } from "./pwa-release.js?v=7.7.7";
+import { configureMarketEndpoint, refreshSnapshot, fetchUsdCnyRate, fetchAlphaQuote, fetchAlphaDividends, fetchAlphaMonthlyAdjustedDividends, fetchAlphaOverviewDividend, wait } from "./market-data.js?v=7.7.8";
+import { latestCompletedUsTradingSession } from "./market-calendar.js?v=7.7.8";
+import { APP_VERSION } from "./pwa-release.js?v=7.7.8";
 
 const STORAGE_KEY = "tangping-dividend.v1";
 const DELETE_BACKUP_KEY = "tangping-dividend.backup-before-delete";
@@ -12,6 +12,7 @@ const DIVIDEND_REFRESH_MS = 24 * 60 * 60 * 1000;
 const RETRY_MS = 30 * 60 * 1000;
 const SNAPSHOT_POLL_MS = 60 * 1000;
 const AUTO_DIVIDEND_LOOKBACK_DAYS = 120;
+const DEFAULT_DIVIDEND_TAX_PERCENT = 10;
 const THEME_VALUES = ["system", "light", "dark"];
 const THEME_LABELS = { system: "跟随系统", light: "浅色", dark: "深色" };
 const THEME_COLORS = { light: "#f5f5f7", dark: "#000000" };
@@ -354,6 +355,54 @@ function calculatedNetDividendCents(grossValue, withholdingValue) {
   return grossCents - withholdingCents;
 }
 
+function dividendTaxPercentFor(asset) {
+  const explicit = asset?.dividendTaxPercent;
+  if (explicit !== null && explicit !== undefined && String(explicit).trim() !== "" && Number.isFinite(Number(explicit))) {
+    return Math.min(100, Math.max(0, Number(explicit)));
+  }
+  return DEFAULT_DIVIDEND_TAX_PERCENT;
+}
+
+function formatTaxPercent(value) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return String(DEFAULT_DIVIDEND_TAX_PERCENT);
+  return Number.isInteger(amount) ? String(amount) : String(Number(amount.toFixed(2)));
+}
+
+function withholdingAmountsFromGross(grossDividend, taxPercent = DEFAULT_DIVIDEND_TAX_PERCENT) {
+  const grossCents = usdCents(grossDividend);
+  if (grossCents === null) return null;
+  const rate = Math.min(100, Math.max(0, Number(taxPercent)));
+  const taxCents = Math.round(grossCents * rate / 100);
+  return {
+    grossDividend: grossCents / 100,
+    taxAndFees: taxCents / 100,
+    netDividend: (grossCents - taxCents) / 100,
+  };
+}
+
+function dividendGrossForWithholding(tx) {
+  if (usdCents(tx.grossDividend) !== null && usdCents(tx.grossDividend) > 0) return number(tx.grossDividend);
+  const computed = number(tx.shareCount) * number(tx.perShare);
+  if (usdCents(computed) !== null && usdCents(computed) > 0) return computed;
+  return null;
+}
+
+function isDefaultDeclaredNote(note) {
+  const text = String(note || "").trim();
+  return !text
+    || text === "由动态股息数据自动生成，到账后请确认"
+    || text === "由动态股息数据自动生成，到账后将按预扣税自动入账";
+}
+
+function autoBookNote(taxPercent) {
+  return `到账后已按 ${formatTaxPercent(taxPercent)}% 预扣税自动入账`;
+}
+
+function declaredDividendNote() {
+  return "由动态股息数据自动生成，到账后将按预扣税自动入账";
+}
+
 function syncConfirmDividendNet(form) {
   const netCents = calculatedNetDividendCents(form.elements.grossDividend.value, form.elements.taxAndFees.value);
   form.elements.netDividend.value = netCents === null || netCents < 0 ? "" : formatUsdCents(netCents);
@@ -605,17 +654,7 @@ function mergeDividendRows(existingRows, fallbackRows) {
 }
 
 function getObservedNetFactor(item) {
-  const explicit = item.asset.dividendTaxPercent;
-  if (explicit !== null && explicit !== undefined && String(explicit).trim() !== "" && Number.isFinite(Number(explicit))) {
-    return 1 - Math.min(100, Math.max(0, Number(explicit))) / 100;
-  }
-  const rows = state.transactions
-    .filter((tx) => tx.assetId === item.asset.id && tx.type === "dividend" && tx.status === "received" && number(tx.grossDividend) > 0 && number(tx.netDividend) >= 0)
-    .sort((a, b) => b.date.localeCompare(a.date))
-    .slice(0, 6);
-  if (!rows.length) return 1;
-  const ratios = rows.map((tx) => Math.min(1, Math.max(0, number(tx.netDividend) / number(tx.grossDividend))));
-  return ratios.reduce((sum, value) => sum + value, 0) / ratios.length;
+  return 1 - dividendTaxPercentFor(item.asset) / 100;
 }
 
 function escapeHtml(value = "") {
@@ -660,7 +699,7 @@ function syncDeclaredDividendTransactions(asset) {
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - AUTO_DIVIDEND_LOOKBACK_DAYS);
   const cutoffDate = isoDate(cutoff);
-  const netFactor = getObservedNetFactor({ asset });
+  const taxPercent = dividendTaxPercentFor(asset);
   let created = 0;
   let updated = 0;
 
@@ -674,7 +713,11 @@ function syncDeclaredDividendTransactions(asset) {
 
     const sourceDividendKey = getRemoteDividendKey(asset, row);
     const grossDividend = shareCount * number(row.amount);
-    const estimatedNetDividend = grossDividend * netFactor;
+    const amounts = withholdingAmountsFromGross(grossDividend, taxPercent) || {
+      grossDividend,
+      taxAndFees: 0,
+      netDividend: grossDividend,
+    };
     let existing = state.transactions.find((tx) => tx.sourceDividendKey === sourceDividendKey);
 
     if (!existing) {
@@ -716,10 +759,11 @@ function syncDeclaredDividendTransactions(asset) {
         Object.assign(existing, remoteFields, {
           date: eventDate,
           status: "announced",
-          taxAndFees: Math.max(0, grossDividend - estimatedNetDividend),
-          netDividend: estimatedNetDividend,
+          taxAndFees: amounts.taxAndFees,
+          netDividend: amounts.netDividend,
+          grossDividend: amounts.grossDividend,
           isEstimatedNet: true,
-          note: existing.note || "由动态股息数据自动生成，到账后请确认",
+          note: isDefaultDeclaredNote(existing.note) ? declaredDividendNote() : existing.note,
           updatedAt: new Date().toISOString(),
         });
       }
@@ -734,16 +778,45 @@ function syncDeclaredDividendTransactions(asset) {
       type: "dividend",
       date: eventDate,
       status: "announced",
-      taxAndFees: Math.max(0, grossDividend - estimatedNetDividend),
-      netDividend: estimatedNetDividend,
+      taxAndFees: amounts.taxAndFees,
+      netDividend: amounts.netDividend,
       isEstimatedNet: true,
-      note: "由动态股息数据自动生成，到账后请确认",
+      note: declaredDividendNote(),
       ...remoteFields,
+      grossDividend: amounts.grossDividend,
     });
     created += 1;
   });
 
-  return { created, updated };
+  const booked = autoBookDueDividends();
+  return { created, updated, booked };
+}
+
+function autoBookDueDividends() {
+  const today = todayKey();
+  let booked = 0;
+  for (const tx of state.transactions) {
+    if (tx.type !== "dividend" || tx.status !== "announced") continue;
+    if ((tx.paymentDate || tx.date) > today) continue;
+    const gross = dividendGrossForWithholding(tx);
+    if (gross === null) continue;
+    const taxPercent = dividendTaxPercentFor(getAsset(tx.assetId));
+    const amounts = withholdingAmountsFromGross(gross, taxPercent);
+    if (!amounts) continue;
+    const paymentDate = tx.paymentDate || tx.date || today;
+    Object.assign(tx, {
+      status: "received",
+      date: paymentDate,
+      actualDate: paymentDate,
+      ...amounts,
+      isEstimatedNet: true,
+      autoWithheld: true,
+      confirmedAt: new Date().toISOString(),
+      note: isDefaultDeclaredNote(tx.note) ? autoBookNote(taxPercent) : tx.note,
+    });
+    booked += 1;
+  }
+  return booked;
 }
 
 function getPendingDividendTransactions() {
@@ -1357,7 +1430,7 @@ function renderModal() {
 function renderDividendInboxModal() {
   const rows = getPendingDividendTransactions();
   return `<div class="modal-backdrop" data-action="close-modal"><div class="modal dividend-inbox" data-modal-panel role="dialog" aria-modal="true" aria-labelledby="dividendInboxTitle"><div class="modal-handle"></div><div class="modal-head"><h3 id="dividendInboxTitle">待确认股息</h3><button class="icon-btn" data-action="close-modal" aria-label="关闭待确认股息">×</button></div>
-    ${rows.length ? `<p class="settings-hint">${rows.length} 笔已宣布股息等待确认</p>${renderPendingDividends(rows, { heading: false })}` : '<div class="empty inbox-empty"><span class="inbox-check" aria-hidden="true">✓</span><strong>暂无待确认股息</strong><p>已宣布的股息到预计到账日后会出现在这里。</p></div>'}
+    ${rows.length ? `<p class="settings-hint">${rows.length} 笔已宣布股息等待确认</p>${renderPendingDividends(rows, { heading: false })}` : '<div class="empty inbox-empty"><span class="inbox-check" aria-hidden="true">✓</span><strong>暂无待确认股息</strong><p>已宣布的股息到预计到账日后会按预扣税自动入账，默认扣除 10%。</p></div>'}
   </div></div>`;
 }
 
@@ -1419,7 +1492,7 @@ function renderAssetModal(assetId) {
       <div class="form-row"><label>股票代码</label><input class="input" name="ticker" maxlength="12" value="${escapeHtml(asset?.ticker || "")}" placeholder="例如 QNDX" required /></div>
       <div class="form-row"><label>名称</label><input class="input" name="name" value="${escapeHtml(asset?.name || "")}" required /></div>
       <div class="form-row"><label>手动股息率（%）</label><input class="input" name="manualDividendYieldPercent" type="number" step="0.01" min="0" value="${asset?.manualDividendYieldPercent ?? ""}" placeholder="留空自动更新" /></div>
-      <div class="form-row"><label>股息预扣税率（%）</label><input class="input" name="dividendTaxPercent" type="number" step="0.01" min="0" max="100" value="${asset?.dividendTaxPercent ?? ""}" placeholder="留空沿用历史到账比例" /></div>
+      <div class="form-row"><label>股息预扣税率（%）</label><input class="input" name="dividendTaxPercent" type="number" step="0.01" min="0" max="100" value="${asset?.dividendTaxPercent ?? ""}" placeholder="留空默认 10%" /></div>
       <p class="settings-hint">税率仅用于预计收入；实际到账以确认金额为准。Distribution Rate 为历史分配年化口径，不保证收益。</p>
       <details class="advanced-settings">
         <summary>更多设置</summary>
@@ -1909,7 +1982,7 @@ async function refreshSingleAsset(assetId) {
   try {
     const result = await updateAssetMarketData(asset);
     state.settings.lastMarketRefreshAt = new Date().toISOString();
-    const createdText = result.dividendSync?.created ? `，新增 ${result.dividendSync.created} 笔待确认股息` : "";
+    const createdText = result.dividendSync?.created ? `，新增 ${result.dividendSync.created} 笔股息` : "";
     state.settings.lastMarketRefreshMessage = `${asset.ticker} ${result.quoteOk && result.dividendOk ? "价格与股息已更新" : "部分数据已更新"}${createdText}`;
     saveState();
     showToast(state.settings.lastMarketRefreshMessage);
@@ -1960,7 +2033,7 @@ async function refreshAllData(options = {}) {
 
     if (marketSuccess > 0) state.settings.lastMarketRefreshAt = new Date().toISOString();
     state.settings.lastMarketRefreshMessage = marketSuccess > 0
-      ? `${marketSuccess}/${state.assets.length} 只收盘价有效${createdDividendCount ? `，新增 ${createdDividendCount} 笔待确认股息` : ""}${errors.length ? "，部分失败" : ""}`
+      ? `${marketSuccess}/${state.assets.length} 只收盘价有效${createdDividendCount ? `，新增 ${createdDividendCount} 笔股息` : ""}${errors.length ? "，部分失败" : ""}`
       : `0/${state.assets.length} 只收盘价更新成功，${errors[0] || "保留已有行情及原始日期"}`;
     saveState();
     if (!options.automatic) showToast(errors.length ? state.settings.lastMarketRefreshMessage : "汇率、价格和股息已更新");
@@ -2128,7 +2201,10 @@ if ("serviceWorker" in navigator) {
 }
 
 initializeTheme();
-if (stateNeedsMigration) saveState();
+if (!storageReadError) {
+  const bookedDueDividends = autoBookDueDividends();
+  if (stateNeedsMigration || bookedDueDividends) saveState();
+}
 render();
 if (storageReadError) showToast("原有数据无法读取，已保护原始内容；请在设置导出备份");
 setTimeout(() => maybeAutoRefresh(), 350);

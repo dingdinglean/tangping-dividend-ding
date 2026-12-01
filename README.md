@@ -83,7 +83,7 @@ GitHub 可以延迟或直接不创建 schedule 运行。没被创建的事件在
 - **存储压力**：iOS 可能回收 Cache Storage，严重时会清掉整个源。这不按版本号进行，离线壳可能失效，`localStorage` 也可能被系统一起删除。应用自己的激活步骤只删除旧的 `tangping-dividend-*` 应用壳，并保留行情快照缓存。
 - **最早的 v1 worker** 会删除当时每一个名字不同的缓存。已经在那个版本运行过的设备，当时就可能丢掉其他缓存。现在的激活逻辑不会再这样做。
 
-App 固定使用 Actions 静态快照，不向普通用户展示 API Key、服务地址或行情模式。旧版本地数据中的个人 Key、服务 URL、持仓、交易和到账记录会被保留，以保证导入导出兼容；市场公告仍然只生成待确认股息，不冒充实际到账。
+App 固定使用 Actions 静态快照，不向普通用户展示 API Key、服务地址或行情模式。旧版本地数据中的个人 Key、服务 URL、持仓、交易和到账记录会被保留，以保证导入导出兼容；市场公告在预计到账日会按预扣税自动入账（未单独设置时默认 10%），已经确认过的历史到账金额不会被改写。
 
 已验证：[测试记录](docs/TESTING-V7.md)。移动截图使用合成测试数据：[首页](docs/screenshots/home-mobile-v7.png)、[图表](docs/screenshots/chart-mobile-v7.png)、[组合](docs/screenshots/portfolio-mobile-v7.png)、[深色](docs/screenshots/home-dark-v7.png)。
 
@@ -91,7 +91,7 @@ App 固定使用 Actions 静态快照，不向普通用户展示 API Key、服�
 
 升级只补充一次零持仓 XQQI；按代码识别已有自定义标的，保留原 ID、交易和设置。删除后不会在下次打开时重新添加。第五卡沿用持仓页自然滚动，前四卡尺寸不变。行情价只用 Nasdaq / Yahoo 收盘价，或 NEOS 页面的 Closing Market Price；Closing NAV 不会写入市价。涨跌额和涨跌幅、以及最近收盘序列随同一 Actions 快照更新。抓取失败时保留上一笔有效价格和派息，并显示原来的更新时间。五只标的仍保有上一笔真实收盘和派息时，过期状态会写入快照，然后工作流失败。会丢掉价格或派息历史时不提交 `data/market.json`。
 
-XQQI 自 2026-02 成立以来的已公布分配（宣布日、除息日、登记日、支付日、每股金额）来自 [NEOS 官方页面](https://neosfunds.com/xqqi/)。2026-11-10 官方页面与 Nasdaq 现金分红表都列出 2026-11-04 除息、宣布日 2026-11-03、登记日 2026-11-04、支付日 2026-11-06、每股 0.7548 美元；当前快照保留这一行，来源是 NEOS official Distribution History。12 月日历行没有金额，不生成记录，也不把空白写成 0。页面上的 Distribution Rate 按原名称展示；19%–23% 的 Annualized Distribution Target 不是实际收益率。可编辑预扣税率，留空继续沿用历史到账比例；不追溯改写历史记录。税后现金流才进入月度统计、图表和提醒。
+XQQI 自 2026-02 成立以来的已公布分配（宣布日、除息日、登记日、支付日、每股金额）来自 [NEOS 官方页面](https://neosfunds.com/xqqi/)。2026-11-10 官方页面与 Nasdaq 现金分红表都列出 2026-11-04 除息、宣布日 2026-11-03、登记日 2026-11-04、支付日 2026-11-06、每股 0.7548 美元；当前快照保留这一行，来源是 NEOS official Distribution History。12 月日历行没有金额，不生成记录，也不把空白写成 0。页面上的 Distribution Rate 按原名称展示；19%–23% 的 Annualized Distribution Target 不是实际收益率。可编辑预扣税率，留空默认 10%；不追溯改写已经确认过的历史记录。税后现金流才进入月度统计、图表和提醒。
 
 ### CHPY（7.7.5）
 
@@ -111,6 +111,10 @@ TDAQ 是 Cboe 上市的 TappAlpha Innovation 100 Growth & Daily Income ETF，美
 官方页面：<https://www.tappalphafunds.com/etfs/tdaq>。页面行情与派息表由同一套公开 NavStar 接口提供：`https://jdkfnvgkfwotjlyovbrk.supabase.co/functions/v1/fund-public-api?ticker=TDAQ`。收盘只用官网 Closing Market Price，不用 NAV。未公布金额的未来日历行不会写成 0，也不会生成未来公告。动态股息率使用官网 Distribution Rate，按月配 ETF（QQQI/SPYI/XQQI）同样方式展示。
 
 升级只补充一次零持仓 TDAQ。已有同代码或 API 代码的标的保留原 ID。用户删除后不会在下次打开时加回来。升级前的 `localStorage` 原文会留在这台设备的 `tangping-dividend.backup-before-upgrade`（若该备份已存在则不覆盖）。设置里的「恢复升级前本机副本」会把这份原文载回；新版本仍会再补一次零持仓 TDAQ，原有买卖、到账和设置保留。
+
+### 自动预扣税（7.7.8）
+
+已宣布股息在预计到账日会按该标的预扣税率自动记为已到账；未填写时默认扣除 10%。打开待确认收件箱本身不会改写账本。已经确认过的到账记录（含历史净额）保持原样。没有税前金额、因而无法自动入账的记录仍留在待确认列表，可手工确认。
 
 ## 独立行情兜底
 

@@ -1,12 +1,12 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-02T21:31:42.522Z",
+  "generatedAt": "2026-12-03T21:10:00.101Z",
   "refresh": {
-    "target_price_date": "2026-12-02",
-    "generated_at": "2026-12-02T21:31:42.522Z",
+    "target_price_date": "2026-12-03",
+    "generated_at": "2026-12-03T21:10:00.101Z",
     "alpha_vantage_usage": {
-      "date": "2026-12-02",
-      "count": 4
+      "date": "2026-12-03",
+      "count": 2
     },
     "price_attempts": [
       {
@@ -14,7 +14,7 @@
         "source": "Nasdaq",
         "round": 1,
         "status": "error",
-        "price_date": "2026-12-01",
+        "price_date": "2026-12-02",
         "error": "price_date_stale"
       },
       {
@@ -22,15 +22,15 @@
         "source": "Nasdaq official",
         "round": 1,
         "status": "success",
-        "price_date": "2026-12-02",
-        "price": 49.75
+        "price_date": "2026-12-03",
+        "price": 50.11
       },
       {
         "symbol": "SPYI",
         "source": "Nasdaq",
         "round": 1,
         "status": "error",
-        "price_date": "2026-12-01",
+        "price_date": "2026-12-02",
         "error": "price_date_stale"
       },
       {
@@ -38,15 +38,15 @@
         "source": "Nasdaq official",
         "round": 1,
         "status": "success",
-        "price_date": "2026-12-02",
-        "price": 51.12
+        "price_date": "2026-12-03",
+        "price": 51.155
       },
       {
         "symbol": "QNDX",
         "source": "Nasdaq",
         "round": 1,
         "status": "error",
-        "price_date": "2026-12-01",
+        "price_date": "2026-12-02",
         "error": "price_date_stale"
       },
       {
@@ -54,15 +54,15 @@
         "source": "Nasdaq official",
         "round": 1,
         "status": "success",
-        "price_date": "2026-12-02",
-        "price": 22.57
+        "price_date": "2026-12-03",
+        "price": 22.76
       },
       {
         "symbol": "SCHD",
         "source": "Nasdaq",
         "round": 1,
         "status": "error",
-        "price_date": "2026-12-01",
+        "price_date": "2026-12-02",
         "error": "price_date_stale"
       },
       {
@@ -70,15 +70,15 @@
         "source": "Nasdaq official",
         "round": 1,
         "status": "success",
-        "price_date": "2026-12-02",
-        "price": 35.605
+        "price_date": "2026-12-03",
+        "price": 35.58
       },
       {
         "symbol": "XQQI",
         "source": "Nasdaq",
         "round": 1,
         "status": "error",
-        "price_date": "2026-12-01",
+        "price_date": "2026-12-02",
         "error": "price_date_stale"
       },
       {
@@ -86,15 +86,15 @@
         "source": "Nasdaq official",
         "round": 1,
         "status": "success",
-        "price_date": "2026-12-02",
-        "price": 41.78
+        "price_date": "2026-12-03",
+        "price": 42.37
       },
       {
         "symbol": "CHPY",
         "source": "Nasdaq",
         "round": 1,
         "status": "error",
-        "price_date": "2026-12-01",
+        "price_date": "2026-12-02",
         "error": "price_date_stale"
       },
       {
@@ -102,15 +102,15 @@
         "source": "Nasdaq official",
         "round": 1,
         "status": "success",
-        "price_date": "2026-12-02",
-        "price": 48.98
+        "price_date": "2026-12-03",
+        "price": 50.8001
       },
       {
         "symbol": "TDAQ",
         "source": "Nasdaq",
         "round": 1,
         "status": "error",
-        "price_date": "2026-12-01",
+        "price_date": "2026-12-02",
         "error": "price_date_stale"
       },
       {
@@ -118,8 +118,8 @@
         "source": "Nasdaq official",
         "round": 1,
         "status": "success",
-        "price_date": "2026-12-02",
-        "price": 23.88
+        "price_date": "2026-12-03",
+        "price": 24.105
       }
     ],
     "summary": {
@@ -133,23 +133,27 @@
     "freshness": "current"
   },
   "fx": {
-    "rate": 6.6565,
-    "fx_date": "2026-12-02",
+    "rate": 6.6554,
+    "fx_date": "2026-12-03",
     "source": "Frankfurter",
-    "fetched_at": "2026-12-02T21:31:42.522Z"
+    "fetched_at": "2026-12-03T21:10:00.101Z"
   },
   "symbols": {
     "QQQI": {
       "price": {
         "symbol": "QQQI",
-        "price": 49.75,
-        "price_date": "2026-12-02",
+        "price": 50.11,
+        "price_date": "2026-12-03",
         "source": "Nasdaq official close",
-        "fetched_at": "2026-12-02T21:31:42.522Z",
-        "change": -0.17,
-        "change_percent": -0.003405
+        "fetched_at": "2026-12-03T21:10:00.101Z",
+        "change": 0.36,
+        "change_percent": 0.007236
       },
       "price_history": [
+        {
+          "date": "2026-12-03",
+          "close": 50.11
+        },
         {
           "date": "2026-12-02",
           "close": 49.75
@@ -361,26 +365,30 @@
         "status": "valid"
       },
       "dividend_rate": {
-        "rate": 0.1409,
-        "data_date": "2026-10-31",
+        "rate": 0.1424,
+        "data_date": "2026-11-30",
         "source": "NEOS official Distribution Rate",
         "kind": "distribution_rate",
-        "fetched_at": "2026-12-02T21:31:42.522Z"
+        "fetched_at": "2026-12-03T21:10:00.101Z"
       },
       "price_status": "valid",
-      "expected_price_date": "2026-12-02"
+      "expected_price_date": "2026-12-03"
     },
     "SPYI": {
       "price": {
         "symbol": "SPYI",
-        "price": 51.12,
-        "price_date": "2026-12-02",
+        "price": 51.155,
+        "price_date": "2026-12-03",
         "source": "Nasdaq official close",
-        "fetched_at": "2026-12-02T21:31:42.522Z",
-        "change": 0.03,
-        "change_percent": 0.000587
+        "fetched_at": "2026-12-03T21:10:00.101Z",
+        "change": 0.035,
+        "change_percent": 0.000685
       },
       "price_history": [
+        {
+          "date": "2026-12-03",
+          "close": 51.155
+        },
         {
           "date": "2026-12-02",
           "close": 51.12
@@ -770,26 +778,30 @@
         "status": "valid"
       },
       "dividend_rate": {
-        "rate": 0.1143,
-        "data_date": "2026-10-31",
+        "rate": 0.1226,
+        "data_date": "2026-11-30",
         "source": "NEOS official Distribution Rate",
         "kind": "distribution_rate",
-        "fetched_at": "2026-12-02T21:31:42.522Z"
+        "fetched_at": "2026-12-03T21:10:00.101Z"
       },
       "price_status": "valid",
-      "expected_price_date": "2026-12-02"
+      "expected_price_date": "2026-12-03"
     },
     "QNDX": {
       "price": {
         "symbol": "QNDX",
-        "price": 22.57,
-        "price_date": "2026-12-02",
+        "price": 22.76,
+        "price_date": "2026-12-03",
         "source": "Nasdaq official close",
-        "fetched_at": "2026-12-02T21:31:42.522Z",
-        "change": -0.13,
-        "change_percent": -0.005727
+        "fetched_at": "2026-12-03T21:10:00.101Z",
+        "change": 0.19,
+        "change_percent": 0.008418
       },
       "price_history": [
+        {
+          "date": "2026-12-03",
+          "close": 22.76
+        },
         {
           "date": "2026-12-02",
           "close": 22.57
@@ -837,28 +849,32 @@
       },
       "dividend_rate": {
         "rate": 0.0048,
-        "data_date": "2026-12-01",
+        "data_date": "2026-12-02",
         "source": "State Street official 30 Day SEC Yield",
         "kind": "30_day_sec_yield",
         "yield_type": "30 Day SEC Yield",
         "coverage": "complete",
-        "fetched_at": "2026-12-02T21:31:42.522Z",
+        "fetched_at": "2026-12-03T21:10:00.101Z",
         "status": "valid"
       },
       "price_status": "valid",
-      "expected_price_date": "2026-12-02"
+      "expected_price_date": "2026-12-03"
     },
     "SCHD": {
       "price": {
         "symbol": "SCHD",
-        "price": 35.605,
-        "price_date": "2026-12-02",
+        "price": 35.58,
+        "price_date": "2026-12-03",
         "source": "Nasdaq official close",
-        "fetched_at": "2026-12-02T21:31:42.522Z",
-        "change": 0.27,
-        "change_percent": 0.007641
+        "fetched_at": "2026-12-03T21:10:00.101Z",
+        "change": -0.025,
+        "change_percent": -0.000702
       },
       "price_history": [
+        {
+          "date": "2026-12-03",
+          "close": 35.58
+        },
         {
           "date": "2026-12-02",
           "close": 35.605
@@ -1221,30 +1237,34 @@
         "status": "valid"
       },
       "dividend_rate": {
-        "rate": 0.029605392501053228,
+        "rate": 0.02962619449128724,
         "annual_per_share": 1.0541,
         "data_date": "2026-09-23",
         "source": "Alpha Vantage Dividends",
         "kind": "ttm_distribution_yield",
         "yield_type": "TTM Distribution Yield",
         "coverage": "complete",
-        "fetched_at": "2026-12-02T21:31:42.522Z",
+        "fetched_at": "2026-12-03T21:10:00.101Z",
         "status": "valid"
       },
       "price_status": "valid",
-      "expected_price_date": "2026-12-02"
+      "expected_price_date": "2026-12-03"
     },
     "XQQI": {
       "price": {
         "symbol": "XQQI",
-        "price": 41.78,
-        "price_date": "2026-12-02",
+        "price": 42.37,
+        "price_date": "2026-12-03",
         "source": "Nasdaq official close",
-        "fetched_at": "2026-12-02T21:31:42.522Z",
-        "change": -1.09,
-        "change_percent": -0.025426
+        "fetched_at": "2026-12-03T21:10:00.101Z",
+        "change": 0.59,
+        "change_percent": 0.014122
       },
       "price_history": [
+        {
+          "date": "2026-12-03",
+          "close": 42.37
+        },
         {
           "date": "2026-12-02",
           "close": 41.78
@@ -1363,26 +1383,30 @@
         "status": "valid"
       },
       "dividend_rate": {
-        "rate": 0.2065,
-        "data_date": "2026-10-31",
+        "rate": 0.2025,
+        "data_date": "2026-11-30",
         "source": "NEOS official Distribution Rate",
         "kind": "distribution_rate",
-        "fetched_at": "2026-12-02T21:31:42.522Z"
+        "fetched_at": "2026-12-03T21:10:00.101Z"
       },
       "price_status": "valid",
-      "expected_price_date": "2026-12-02"
+      "expected_price_date": "2026-12-03"
     },
     "CHPY": {
       "price": {
         "symbol": "CHPY",
-        "price": 48.98,
-        "price_date": "2026-12-02",
+        "price": 50.8001,
+        "price_date": "2026-12-03",
         "source": "Nasdaq official close",
-        "fetched_at": "2026-12-02T21:31:42.522Z",
-        "change": -1.41,
-        "change_percent": -0.027982
+        "fetched_at": "2026-12-03T21:10:00.101Z",
+        "change": 1.8201,
+        "change_percent": 0.03716
       },
       "price_history": [
+        {
+          "date": "2026-12-03",
+          "close": 50.8001
+        },
         {
           "date": "2026-12-02",
           "close": 48.98
@@ -2026,7 +2050,7 @@
         "status": "valid"
       },
       "dividend_rate": {
-        "rate": 0.5689975500204165,
+        "rate": 0.5486111247812504,
         "annual_per_share": 27.8695,
         "data_date": "2026-12-02",
         "source": "YieldMax official Distribution History",
@@ -2037,7 +2061,7 @@
         "method": "trailing_365_day_sum",
         "sample_count": 53,
         "sample_span_days": 364,
-        "fetched_at": "2026-12-02T21:31:42.522Z",
+        "fetched_at": "2026-12-03T21:10:00.101Z",
         "status": "valid",
         "official_distribution_rate": {
           "rate": 0.4045,
@@ -2056,19 +2080,23 @@
         "source": "https://yieldmaxetfs.com/our-etfs/chpy/"
       },
       "price_status": "valid",
-      "expected_price_date": "2026-12-02"
+      "expected_price_date": "2026-12-03"
     },
     "TDAQ": {
       "price": {
         "symbol": "TDAQ",
-        "price": 23.88,
-        "price_date": "2026-12-02",
+        "price": 24.105,
+        "price_date": "2026-12-03",
         "source": "Nasdaq official close",
-        "fetched_at": "2026-12-02T21:31:42.522Z",
-        "change": -0.15,
-        "change_percent": -0.006242
+        "fetched_at": "2026-12-03T21:10:00.101Z",
+        "change": 0.225,
+        "change_percent": 0.009422
       },
       "price_history": [
+        {
+          "date": "2026-12-03",
+          "close": 24.105
+        },
         {
           "date": "2026-12-02",
           "close": 23.88
@@ -2212,7 +2240,7 @@
         "data_date": "2026-11-17",
         "source": "TappAlpha official Distribution Rate",
         "kind": "distribution_rate",
-        "fetched_at": "2026-12-02T21:31:42.522Z"
+        "fetched_at": "2026-12-03T21:10:00.101Z"
       },
       "identity": {
         "name": "TappAlpha Innovation 100 Growth & Daily Income ETF",
@@ -2225,7 +2253,7 @@
         "source": "https://www.tappalphafunds.com/etfs/tdaq"
       },
       "price_status": "valid",
-      "expected_price_date": "2026-12-02"
+      "expected_price_date": "2026-12-03"
     }
   }
 }

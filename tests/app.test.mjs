@@ -52,7 +52,7 @@ test("future monthly projections are derived, not persisted; sold holdings proje
   const a = app(fixture());
   const chart = a.run("monthlyIncomeData(2026)");
   assert.equal(chart.forecast.length, 12);
-  assert.deepEqual(Array.from(chart.forecast), [0,0,0,0,0,0,0,0,100,100,100,100]);
+  assert.deepEqual(Array.from(chart.forecast), [0,0,0,0,0,0,0,0,90,90,90,90]);
   assert.equal(a.run("state.transactions.length"), 1);
   a.run('state.transactions.push({assetId:"a", type:"sell", date:"2026-09-01",shares:100})');
   assert.equal(a.run("monthlyIncomeData(2026).forecast.reduce((a,b)=>a+b,0)"), 0);
@@ -62,14 +62,14 @@ test("announcement replaces projection and annual total sums actual + announced 
   a.run('state.transactions.push({assetId:"a",type:"dividend",date:"2026-09-20",status:"announced",netDividend:90}, {assetId:"a",type:"dividend",date:"2026-04-01",status:"received",netDividend:50})');
   const chart = a.run("monthlyIncomeData(2026)");
   assert.equal(chart.forecast[8], 0); assert.equal(chart.announced[8], 90);
-  assert.equal([...chart.received,...chart.announced,...chart.forecast].reduce((a,b)=>a+b), 440);
-  assert.equal(a.run("getMonthlyPassiveIncomeUsd(calculatePortfolio().totals)"), 100);
+  assert.equal([...chart.received,...chart.announced,...chart.forecast].reduce((a,b)=>a+b), 410);
+  assert.equal(a.run("getMonthlyPassiveIncomeUsd(calculatePortfolio().totals)"), 90);
 });
 test("quarterly schedule follows history, unknown schedule remains blank", () => {
   const a = app(fixture()); a.run('state.assets[0].frequency="quarterly"');
   assert.equal(a.run("monthlyIncomeData(2026).forecast.reduce((a,b)=>a+b,0)"), 0);
   a.run('state.assets[0].remoteDividends=[{exDate:"2026-06-20",paymentDate:"2026-06-30",amount:3}]');
-  assert.deepEqual(Array.from(a.run("monthlyIncomeData(2026).forecast")), [0,0,0,0,0,0,0,0,300,0,0,300]);
+  assert.deepEqual(Array.from(a.run("monthlyIncomeData(2026).forecast")), [0,0,0,0,0,0,0,0,270,0,0,270]);
 });
 test("milestone boundaries unlock on CNY monthly income, including ¥1000", () => {
   const a = app(fixture());
@@ -85,7 +85,7 @@ test("milestone boundaries unlock on CNY monthly income, including ¥1000", () =
   a.run('state.settings.displayCurrency="USD"');
   assert.equal(a.run("getFreedomStatus(1000).current.name"), "保费自由");
   assert.equal(a.run("getFreedomStatus(999.99).current"), null);
-  assert.equal(a.run("getMonthlyPassiveIncomeUsd(calculatePortfolio().totals)*state.settings.exchangeRate"), 700);
+  assert.equal(a.run("getMonthlyPassiveIncomeUsd(calculatePortfolio().totals)*state.settings.exchangeRate"), 630);
   assert.equal(a.run("getFreedomStatus(getMonthlyPassiveIncomeUsd(calculatePortfolio().totals)*state.settings.exchangeRate).current"), null);
   assert.match(a.run("renderFreedomMilestones(20000)"), /五个里程碑已全部解锁/);
   assert.doesNotMatch(a.run("renderFreedomMilestones(20000)"), /六个里程碑/);
@@ -208,7 +208,7 @@ test("chart months are accessible controls and start without a selected amount",
   assert.match(html, /data-count-key="year-received"/);
 });
 
-test("bell includes only announced receipts that are due, and the inbox never confirms automatically", () => {
+test("bell includes only announced receipts that are due, and opening the inbox does not book them", () => {
   const a = app(fixture());
   a.run(`state.transactions.push(
     { id: "due", assetId: "a", type: "dividend", status: "announced", date: "2026-09-01", netDividend: 50 },
@@ -221,6 +221,51 @@ test("bell includes only announced receipts that are due, and the inbox never co
   assert.doesNotMatch(a.run("renderDividendInboxModal()"), /data-pending-id="future"|data-pending-id="forecast"|data-pending-id="received"/);
   assert.equal(a.run("JSON.stringify(state.transactions)"), before);
   assert.equal(a.run("modal"), null);
+});
+
+test("due dividends auto-book at 10% withholding and leave already received amounts unchanged", () => {
+  const a = app(fixture());
+  a.run(`state.transactions.push(
+    { id: "due", assetId: "a", type: "dividend", status: "announced", date: "2026-09-01", paymentDate: "2026-09-01", grossDividend: 100, taxAndFees: 0, netDividend: 100, perShare: 1, shareCount: 100, note: "由动态股息数据自动生成，到账后请确认" },
+    { id: "future", assetId: "a", type: "dividend", status: "announced", date: "2026-10-01", paymentDate: "2026-10-01", grossDividend: 80, taxAndFees: 0, netDividend: 80 },
+    { id: "received", assetId: "a", type: "dividend", status: "received", date: "2026-08-01", grossDividend: 50, taxAndFees: 5, netDividend: 42 })`);
+  assert.equal(a.run("autoBookDueDividends()"), 1);
+  assert.equal(a.run('state.transactions.find(tx => tx.id === "due").status'), "received");
+  assert.equal(a.run('state.transactions.find(tx => tx.id === "due").grossDividend'), 100);
+  assert.equal(a.run('state.transactions.find(tx => tx.id === "due").taxAndFees'), 10);
+  assert.equal(a.run('state.transactions.find(tx => tx.id === "due").netDividend'), 90);
+  assert.equal(a.run('state.transactions.find(tx => tx.id === "due").isEstimatedNet'), true);
+  assert.equal(a.run('state.transactions.find(tx => tx.id === "due").autoWithheld'), true);
+  assert.equal(a.run('state.transactions.find(tx => tx.id === "due").actualDate'), "2026-09-01");
+  assert.match(a.run('state.transactions.find(tx => tx.id === "due").note'), /已按 10% 预扣税自动入账/);
+  assert.equal(a.run('state.transactions.find(tx => tx.id === "future").status'), "announced");
+  assert.equal(a.run('state.transactions.find(tx => tx.id === "future").netDividend'), 80);
+  assert.equal(a.run('state.transactions.find(tx => tx.id === "received").netDividend'), 42);
+  assert.equal(a.run('state.transactions.find(tx => tx.id === "received").taxAndFees'), 5);
+  assert.equal(a.run("getPendingDividendTransactions().length"), 0);
+  assert.equal(a.run("calculatePortfolio().totals.received"), 132);
+  assert.equal(a.run("monthlyIncomeData(2026).received[8]"), 90);
+  assert.equal(a.run("getObservedNetFactor({ asset: state.assets[0] })"), 0.9);
+});
+
+test("an explicit asset tax rate is used for auto-booking instead of the 10% default", () => {
+  const a = app(fixture());
+  a.run(`state.assets[0].dividendTaxPercent = 20;
+    state.transactions.push({ id: "due", assetId: "a", type: "dividend", status: "announced", date: "2026-09-01", grossDividend: 55.15, taxAndFees: 0, netDividend: 55.15 });
+    autoBookDueDividends();`);
+  assert.equal(a.run('state.transactions.find(tx => tx.id === "due").taxAndFees'), 11.03);
+  assert.equal(a.run('state.transactions.find(tx => tx.id === "due").netDividend'), 44.12);
+  assert.match(a.run('state.transactions.find(tx => tx.id === "due").note'), /已按 20% 预扣税自动入账/);
+  assert.equal(a.run("getObservedNetFactor({ asset: state.assets[0] })"), 0.8);
+});
+
+test("announced dividends without a gross amount stay pending so the user can still confirm them", () => {
+  const a = app(fixture());
+  a.run(`state.transactions.push({ id: "due", assetId: "a", type: "dividend", status: "announced", date: "2026-09-01", netDividend: 50 });
+    autoBookDueDividends();`);
+  assert.equal(a.run('state.transactions.find(tx => tx.id === "due").status'), "announced");
+  assert.equal(a.run('state.transactions.find(tx => tx.id === "due").netDividend'), 50);
+  assert.equal(a.run("getPendingDividendTransactions().length"), 1);
 });
 
 test("confirming saves one existing record, reduces the bell, updates received chart data and returns to the inbox", () => {
@@ -344,7 +389,7 @@ test("a prior close still values the holding, and a missing price stays out of t
     state.assets.push({id:"none",ticker:"NONE",frequency:"monthly",currentPrice:0,priceDate:null,manualDividendYieldPercent:null,remoteDividends:[]});
     state.transactions.push({assetId:"none",type:"buy",date:"2026-01-01",shares:10,price:180})`);
   assert.equal(a.run("calculatePortfolio().totals.marketValue"), 5627);
-  assert.ok(a.run("calculatePortfolio().totals.annualForecast") > 800);
+  assert.equal(Number(a.run("calculatePortfolio().totals.annualForecast").toFixed(2)), Number((5627 * 0.1428 * 0.9).toFixed(2)));
   assert.equal(a.run("calculatePortfolio().totals.priceCoverageComplete"), false);
   assert.equal(a.run("calculatePortfolio().totals.carriedCloseCount"), 1);
   assert.match(a.run("renderPortfolio()"), /待更新/);
@@ -413,7 +458,7 @@ test("currency display changes no stored values and milestone progress still use
   const progress = a.run("getFreedomStatus(700).progress");
   assert.equal(progress, 70);
   a.run('state.settings.displayCurrency="USD"');
-  assert.match(a.run("renderHome()"), /data-count-key="monthly-income" data-count-value="100" data-count-currency="USD"/);
+  assert.match(a.run("renderHome()"), /data-count-key="monthly-income" data-count-value="90" data-count-currency="USD"/);
   assert.equal(a.run("getFreedomStatus(700).progress"), progress);
   assert.equal(JSON.stringify(a.run("monthlyIncomeData(2026)")), chart);
 });
@@ -517,6 +562,90 @@ test("changing gross or withholding recalculates the editable confirmation net f
     return [afterGross, form.elements.netDividend.value];
   })()`);
   assert.deepEqual(Array.from(net), ["49.63", "55.15"]);
+});
+
+test("CHPY confirmation drafts 10% withholding with cent rounding", () => {
+  const a = app(fixture());
+  a.run(`state.assets[0].ticker = "CHPY";
+    state.transactions.push({
+      id: "chpy-due", assetId: "a", type: "dividend", status: "announced",
+      date: "2026-09-01", paymentDate: "2026-09-01",
+      shareCount: 11, perShare: 0.3851,
+      grossDividend: 11 * 0.3851, taxAndFees: 0, netDividend: 11 * 0.3851,
+      note: "由动态股息数据自动生成，到账后请确认"
+    });`);
+  assert.deepEqual(JSON.parse(a.run('JSON.stringify(withholdingAmountsFromGross(11 * 0.3851, 10))')), {
+    grossDividend: 4.24, taxAndFees: 0.42, netDividend: 3.82
+  });
+  assert.deepEqual(JSON.parse(a.run('JSON.stringify(confirmDividendDraftAmounts(state.transactions.find(tx => tx.id === "chpy-due"), state.assets[0]))')), {
+    taxPercent: 10, grossDividend: 4.24, taxAndFees: 0.42, netDividend: 3.82
+  });
+  const html = a.run('renderConfirmDividendModal("chpy-due")');
+  assert.match(html, /name="grossDividend"[^>]*value="4\.24"/);
+  assert.match(html, /name="taxAndFees"[^>]*value="0\.42"/);
+  assert.match(html, /name="netDividend"[^>]*value="3\.82"/);
+  assert.match(html, /name="taxPercent" value="10"/);
+});
+
+test("editing pre-tax on confirmation recalculates tax and net; zero tax override stays valid", () => {
+  const a = app(fixture());
+  const values = JSON.parse(a.run(`(() => {
+    const form = { elements: {
+      taxPercent: { value: "10" },
+      grossDividend: { value: "4.24" },
+      taxAndFees: { value: "0.00" },
+      netDividend: { value: "4.24" },
+    } };
+    syncConfirmDividendTaxFromGross(form);
+    const afterDefault = [form.elements.taxAndFees.value, form.elements.netDividend.value];
+    form.elements.grossDividend.value = "10.00";
+    syncConfirmDividendTaxFromGross(form);
+    const afterGross = [form.elements.taxAndFees.value, form.elements.netDividend.value];
+    form.elements.taxAndFees.value = "0";
+    syncConfirmDividendNet(form);
+    const afterZeroTax = [form.elements.taxAndFees.value, form.elements.netDividend.value];
+    form.elements.taxPercent.value = "0";
+    form.elements.grossDividend.value = "8.88";
+    syncConfirmDividendTaxFromGross(form);
+    const afterZeroRate = [form.elements.taxAndFees.value, form.elements.netDividend.value];
+    return JSON.stringify({ afterDefault, afterGross, afterZeroTax, afterZeroRate });
+  })()`));
+  assert.deepEqual(values.afterDefault, ["0.42", "3.82"]);
+  assert.deepEqual(values.afterGross, ["1.00", "9.00"]);
+  assert.deepEqual(values.afterZeroTax, ["0", "10.00"]);
+  assert.deepEqual(values.afterZeroRate, ["0.00", "8.88"]);
+});
+
+test("expected announced estimates and confirmation drafts share the same 10% withholding math", () => {
+  const a = app(fixture());
+  a.run(`state.assets[0].remoteDividends = [{ exDate: "2026-08-10", paymentDate: "2026-09-01", amount: 0.3851 }];
+    state.transactions = [{ id: "b", assetId: "a", type: "buy", date: "2026-01-01", shares: 11, price: 90 }];
+    syncDeclaredDividendTransactions(state.assets[0]);`);
+  const tx = JSON.parse(a.run('JSON.stringify(state.transactions.find(item => item.type === "dividend"))'));
+  assert.equal(tx.grossDividend, 4.24);
+  assert.equal(tx.taxAndFees, 0.42);
+  assert.equal(tx.netDividend, 3.82);
+  assert.equal(a.run("getObservedNetFactor({ asset: state.assets[0] })"), 0.9);
+  assert.deepEqual(JSON.parse(a.run(`JSON.stringify(confirmDividendDraftAmounts(state.transactions.find(item => item.type === "dividend"), state.assets[0]))`)), {
+    taxPercent: 10, grossDividend: 4.24, taxAndFees: 0.42, netDividend: 3.82
+  });
+});
+
+test("confirmation draft does not rewrite historically received dividend amounts", () => {
+  const a = app(fixture());
+  a.run(`state.transactions.push({
+      id: "old", assetId: "a", type: "dividend", status: "received",
+      date: "2026-08-01", actualDate: "2026-08-01",
+      shareCount: 11, perShare: 0.3851,
+      grossDividend: 4.24, taxAndFees: 0, netDividend: 4.24, note: "historical"
+    });
+    autoBookDueDividends();
+    syncDeclaredDividendTransactions(state.assets[0]);`);
+  const old = JSON.parse(a.run('JSON.stringify(state.transactions.find(tx => tx.id === "old"))'));
+  assert.equal(old.status, "received");
+  assert.equal(old.taxAndFees, 0);
+  assert.equal(old.netDividend, 4.24);
+  assert.equal(old.note, "historical");
 });
 
 test("confirmation validates empty, invalid and over-withheld amounts before saving", () => {
@@ -815,18 +944,18 @@ test("XQQI quote refresh, distributions, tax edit and zero-share display", async
   a.run(`const x = state.assets.find(asset => asset.ticker === "XQQI");
     state.transactions.push({ id: "buy-x", assetId: x.id, type: "buy", date: "2026-02-01", shares: 10, price: 49 });
     syncDeclaredDividendTransactions(x);`);
-  const pending = a.run('getPendingDividendTransactions().filter(tx => tx.assetId === state.assets.find(asset => asset.ticker === "XQQI").id)');
-  assert.equal(pending.length, 1);
-  assert.equal(pending[0].status, "announced");
-  assert.equal(pending[0].exDate, "2026-08-05");
-  assert.equal(pending[0].paymentDate, "2026-08-07");
-  assert.equal(pending[0].perShare, 0.8236);
-  const inbox = a.run('renderPendingDividends(getPendingDividendTransactions())');
-  assert.match(inbox, /XQQI/);
-  assert.match(inbox, /已宣布 · 待确认/);
-  assert.match(inbox, /待确认到账/);
+  const booked = a.run('state.transactions.find(tx => tx.assetId === state.assets.find(asset => asset.ticker === "XQQI").id && tx.exDate === "2026-08-05")');
+  assert.equal(booked.status, "received");
+  assert.equal(booked.paymentDate, "2026-08-07");
+  assert.equal(booked.perShare, 0.8236);
+  assert.equal(booked.grossDividend, 8.24);
+  assert.equal(booked.taxAndFees, 0.82);
+  assert.equal(booked.netDividend, 7.42);
+  assert.equal(booked.autoWithheld, true);
+  assert.equal(a.run("getPendingDividendTransactions().length"), 0);
   const future = a.run('state.transactions.find(tx => tx.exDate === "2026-10-07")');
   assert.equal(future.status, "announced");
+  assert.equal(future.isEstimatedNet, true);
   assert.equal(a.run('getPendingDividendTransactions().some(tx => tx.exDate === "2026-10-07")'), false);
   a.run(`submitAsset({ preventDefault() {}, currentTarget: { fields: { assetId: state.assets.find(asset => asset.ticker === "XQQI").id, ticker: "XQQI", apiSymbol: "XQQI", name: "NEOS Boosted Nasdaq-100 High Income ETF", assetType: "ETF", frequency: "monthly", role: "高现金流", manualDividendYieldPercent: "", dividendTaxPercent: "10", currentPrice: "48.57" } } })`);
   const held = a.run('calculatePortfolio().positions.find(p => p.asset.ticker === "XQQI")');
@@ -838,9 +967,9 @@ test("XQQI quote refresh, distributions, tax edit and zero-share display", async
   assert.equal(Number(held.annualGross.toFixed(2)), Number((485.7 * 0.2104).toFixed(2)));
   assert.equal(Number(held.annualForecast.toFixed(2)), Number((held.annualGross * 0.9).toFixed(2)));
   const chart = a.run("monthlyIncomeData(2026)");
-  assert.ok(chart.announced[7] > 0);
+  assert.equal(chart.received[7], 7.42);
+  assert.equal(chart.announced[7], 0);
   assert.ok(chart.forecast.reduce((sum, value) => sum + value, 0) > 0);
-  a.run('state.transactions.find(tx => tx.exDate === "2026-08-05").status = "received"');
   assert.match(a.run('renderEvent(state.transactions.find(tx => tx.exDate === "2026-08-05"))'), /股息到账/);
   a.context.fetchAlphaQuote = async () => { throw new Error("offline"); };
   a.context.fetchAlphaDividends = async () => { throw new Error("offline"); };
@@ -960,9 +1089,13 @@ test("CHPY weekly cash uses pay dates, entitled shares, and does not double-coun
   assert.equal(crossed.paymentDate, "2026-10-01");
   assert.equal(crossed.date, "2026-10-01");
   assert.equal(crossed.shareCount, 8);
-  assert.equal(Number(crossed.grossDividend.toFixed(4)), Number((8 * 0.5385).toFixed(4)));
-  assert.equal(crossed.status, "announced");
+  assert.equal(crossed.grossDividend, 4.31);
+  assert.equal(crossed.taxAndFees, 0.43);
+  assert.equal(crossed.netDividend, 3.88);
+  assert.equal(crossed.status, "received");
+  assert.equal(crossed.autoWithheld, true);
   assert.equal(rows.some((row) => row.exDate === "2026-11-19"), false);
+  assert.equal(rows.filter((row) => row.status === "received").length, 9);
   a.run(`const tx = state.transactions.find(row => row.exDate === "2026-09-30");
     confirmDividendRecord(tx, { actualDate: "2026-10-01", grossDividend: "4.31", taxAndFees: "1.08", netDividend: "3.23", note: "券商到账" });
     confirmDividendRecord(tx, { actualDate: "2026-10-01", grossDividend: "4.31", taxAndFees: "1.08", netDividend: "3.23", note: "券商到账" });
@@ -977,14 +1110,14 @@ test("CHPY weekly cash uses pay dates, entitled shares, and does not double-coun
   const october = a.run('state.transactions.filter(tx => tx.type === "dividend" && String(tx.date).startsWith("2026-10"))');
   assert.equal(september.length, 4);
   assert.equal(october.length, 5);
-  assert.equal(chart.received[8], 0);
-  assert.equal(chart.received[9], 3.23);
-  assert.ok(chart.announced[9] > 0);
-  assert.equal(chart.announced[8] > 0, true);
+  assert.equal(Number(chart.received[8].toFixed(2)), 17.93);
+  assert.equal(Number(chart.received[9].toFixed(2)), 26.87);
+  assert.equal(chart.announced[8], 0);
+  assert.equal(chart.announced[9], 0);
   assert.equal(a.run('state.transactions.filter(tx => tx.status === "forecast").length'), 0);
   const position = a.run('calculatePortfolio().positions.find(item => item.asset.ticker === "CHPY")');
   assert.equal(position.shares, 13);
-  assert.equal(position.receivedDividends, 3.23);
+  assert.equal(Number(position.receivedDividends.toFixed(2)), 44.80);
   assert.match(a.run('money(calculatePortfolio().positions.find(item => item.asset.ticker === "CHPY").receivedDividends)'), /¥|CNY/);
   assert.match(a.run('renderAssetCard(calculatePortfolio().positions.find(item => item.asset.ticker === "CHPY"))'), /样本不足一年/);
   assert.equal(Number(a.run('getForwardDividendPerShare(state.assets[0])').toFixed(4)), Number((pays.slice(0, 13).reduce((sum, row) => sum + row[2], 0) / pays.length * 52).toFixed(4)));
@@ -1172,8 +1305,17 @@ test("TDAQ monthly cash uses pay dates, entitled shares, calendar, and chart wit
   assert.equal(november.shareCount, 8);
   assert.equal(a.run('state.transactions.some(tx => tx.exDate === "2026-12-15")'), false);
   const chart = a.run("monthlyIncomeData(2026)");
-  assert.equal(Number(chart.announced[9].toFixed(4)), Number((0.38252 * 10).toFixed(4)));
-  assert.equal(Number(chart.announced[10].toFixed(4)), Number((0.35153 * 8).toFixed(4)));
+  assert.equal(october.status, "received");
+  assert.equal(october.autoWithheld, true);
+  assert.equal(october.grossDividend, 3.83);
+  assert.equal(october.taxAndFees, 0.38);
+  assert.equal(october.netDividend, 3.45);
+  assert.equal(november.status, "received");
+  assert.equal(november.netDividend, 2.53);
+  assert.equal(chart.received[9], 3.45);
+  assert.equal(chart.received[10], 2.53);
+  assert.equal(chart.announced[9], 0);
+  assert.equal(chart.announced[10], 0);
   assert.equal(chart.announced[11], 0);
   const annual = a.run('calculatePortfolio().positions.find(item => item.asset.ticker === "TDAQ").annualGross');
   assert.equal(Number(annual.toFixed(4)), Number((22.99 * 8 * 0.1786).toFixed(4)));
@@ -1183,11 +1325,7 @@ test("TDAQ monthly cash uses pay dates, entitled shares, calendar, and chart wit
   const calendar = a.run("renderCalendar()");
   assert.match(calendar, /TDAQ/);
   assert.match(calendar, /除息 2026-11-17/);
-  const pending = a.run("getPendingDividendTransactions()");
-  assert.equal(pending.length, 2);
-  const inbox = a.run("renderPendingDividends(getPendingDividendTransactions())");
-  assert.match(inbox, /TDAQ/);
-  assert.match(inbox, /已宣布 · 待确认/);
+  assert.equal(a.run("getPendingDividendTransactions().length"), 0);
   a.run(`Object.assign(state.transactions.find(tx => tx.exDate === "2026-10-20"), { status: "received", netDividend: 3.06, grossDividend: 3.83, taxAndFees: 0.77 });`);
   assert.equal(a.run("monthlyIncomeData(2026).received[9]"), 3.06);
   assert.equal(a.run('state.transactions.filter(tx => tx.exDate === "2026-10-20" && tx.status === "received").length'), 1);

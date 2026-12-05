@@ -105,23 +105,15 @@ async function checkSelection(page, month, amount) {
   }), `${month}月 tooltip clipped or overlapping its heading`);
 }
 
-async function confirmFirst(page) {
+async function openEmptyInbox(page) {
   let navigations = 0;
   const navigation = frame => { if (frame === page.mainFrame()) navigations += 1; };
   page.on("framenavigated", navigation);
   await page.locator('[data-action="open-dividend-inbox"]').click();
-  assert.equal(await page.locator(".pending-dividend").count(), 2);
-  await page.locator('[data-pending-id="due-a"] [data-action="confirm-dividend"]').click();
-  assert.ok(await page.locator(".modal").evaluate(element => { const rect = element.getBoundingClientRect(); return rect.top >= 0 && rect.bottom <= innerHeight + 1; }), "confirmation sheet exceeds the viewport");
-  await page.locator('[name="actualDate"]').fill("2026-10-10");
-  await page.locator('[name="grossDividend"]').fill("100.00");
-  await page.locator('[name="taxAndFees"]').fill("30.00");
-  assert.equal(await page.locator('[name="netDividend"]').inputValue(), "70.00");
-  await page.locator("#confirmDividendForm [type=submit]").click();
-  assert.equal(await page.locator(".receipt-success").innerText(), "✓ 已收到");
-  assert.ok(await page.locator(".receipt-success").evaluate(element => { const rect = element.getBoundingClientRect(); return rect.top >= 0 && rect.bottom <= innerHeight + 1; }), "success button jumps offscreen on a short phone");
-  assert.equal(await page.locator(".bell-badge").innerText(), "1");
-  assert.equal(navigations, 0, "receipt confirmation must not reload the page");
+  assert.equal(await page.locator(".pending-dividend").count(), 0);
+  assert.match(await page.locator(".dividend-inbox").innerText(), /暂无待确认股息/);
+  assert.match(await page.locator(".dividend-inbox").innerText(), /默认扣除 10%/);
+  assert.equal(navigations, 0, "opening the dividend inbox must not reload the page");
   page.off("framenavigated", navigation);
 }
 
@@ -129,7 +121,7 @@ async function runUi(browser, engine) {
   const { context, page, errors } = await contextFor(browser);
   try {
     assert.equal(await page.locator(".modal").count(), 0, "launch must not open an inbox");
-    assert.equal(await page.locator(".bell-badge").innerText(), "2");
+    assert.equal(await page.locator(".bell-badge").count(), 0);
     assert.equal(await page.locator(".chart-tooltip").getAttribute("aria-hidden"), "true");
     assert.equal(await page.locator(".chart-tooltip").innerText(), "");
     for (const width of [320, 375, 390, 430]) {
@@ -143,43 +135,43 @@ async function runUi(browser, engine) {
       }), `${engine} three-region compact spacing at ${width}px`);
       assert.ok(await page.locator(".chart-grid-lines i span").evaluateAll(elements => elements.every(element => element.scrollWidth <= element.clientWidth + 1)), `${engine} clipped chart axis at ${width}px`);
       await checkSelection(page, 1, 0);
-      await checkSelection(page, 10, 1155);
-      await checkSelection(page, 11, 700);
-      await checkSelection(page, 12, 700);
+      await checkSelection(page, 10, 1351);
+      await checkSelection(page, 11, 630);
+      await checkSelection(page, 12, 630);
       await page.locator(".chart-plot").click({ position: { x: 4, y: 8 } });
       await page.waitForFunction(() => !document.querySelector(".chart-tooltip").textContent);
       assert.equal(await page.locator('.bar-group[aria-pressed="true"]').count(), 0);
     }
     await page.setViewportSize({ width: 375, height: 812 });
-    await checkSelection(page, 10, 1155);
+    await checkSelection(page, 10, 1351);
     if (screenshots) await page.screenshot({ path: `${screenshots}/${engine.toLowerCase()}-home-375.png`, fullPage: true });
     await page.emulateMedia({ colorScheme: "dark" });
     await finishMotion(page);
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()), "#000000");
     if (screenshots) await page.screenshot({ path: `${screenshots}/${engine.toLowerCase()}-home-dark-375.png`, fullPage: true });
     await page.emulateMedia({ colorScheme: "light" });
-    await page.locator('[data-action="open-dividend-inbox"]').click();
+    await openEmptyInbox(page);
     if (screenshots) await page.screenshot({ path: `${screenshots}/${engine.toLowerCase()}-inbox-375.png` });
     await page.locator('[aria-label="关闭待确认股息"]').click();
-    await confirmFirst(page);
-    await page.waitForSelector(".dividend-inbox");
-    assert.equal(await page.locator(".pending-dividend").count(), 1);
-    await page.locator('[aria-label="关闭待确认股息"]').click();
-    await page.waitForFunction(() => document.querySelector('[data-count-key="received-income"]').textContent === "¥945.00");
-    assert.equal(await page.locator('[data-count-key="year-received"]').innerText(), cny(945));
+    await page.waitForFunction(() => document.querySelector('[data-count-key="received-income"]').textContent === "¥1,526.00");
+    assert.equal(await page.locator('[data-count-key="year-received"]').innerText(), cny(1526));
     assert.equal(await page.locator('[data-count-key="monthly-income"]').innerText(), cny(630));
     assert.equal(await page.locator('[data-count-key="annual-forecast"]').innerText(), cny(7560));
-    assert.equal(await page.locator('[data-count-key="chart-total"]').innerText(), cny(2555));
-    await checkSelection(page, 10, 1120);
+    assert.equal(await page.locator('[data-count-key="chart-total"]').innerText(), cny(2786));
+    await checkSelection(page, 10, 1351);
     await checkSelection(page, 11, 630);
     assert.ok(await page.locator('.bar-group[data-chart-month="9"] .bar.received').evaluate(el => el.clientHeight > 0));
     await page.reload();
     await page.waitForSelector(".chart-bars");
-    assert.equal(await page.locator(".bell-badge").innerText(), "1");
+    assert.equal(await page.locator(".bell-badge").count(), 0);
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("tangping-dividend.v1")));
     assert.equal(saved.transactions.find(tx => tx.id === "due-a").status, "received");
-    assert.equal(saved.transactions.find(tx => tx.id === "due-a").netDividend, 70);
-    assert.equal(saved.transactions.find(tx => tx.id === "due-b").status, "announced");
+    assert.equal(saved.transactions.find(tx => tx.id === "due-a").netDividend, 90);
+    assert.equal(saved.transactions.find(tx => tx.id === "due-a").taxAndFees, 10);
+    assert.equal(saved.transactions.find(tx => tx.id === "due-b").status, "received");
+    assert.equal(saved.transactions.find(tx => tx.id === "due-b").netDividend, 63);
+    assert.equal(saved.transactions.find(tx => tx.id === "sep").netDividend, 25);
+    assert.equal(saved.transactions.find(tx => tx.id === "oct").netDividend, 40);
     assert.equal(await page.locator(".chart-tooltip").getAttribute("aria-hidden"), "true");
     await page.locator('[data-chart-month="9"]').focus();
     await page.locator('[data-chart-month="9"]').press("Enter");
@@ -192,14 +184,13 @@ async function runUi(browser, engine) {
     await page.evaluate(() => navigator.serviceWorker.ready);
     assert.ok(await page.evaluate(async version => (await caches.keys()).includes(`tangping-dividend-v${version}`), APP_VERSION));
     assert.deepEqual(errors, []);
-    console.log(`PASS ${engine}: 320/375/390/430px, Oct/Nov/Dec selection and blank dismissal, spacing, dark mode, inbox 2→1, actual receipt, all dashboard totals, reload persistence, tab motion and PWA cache`);
+    console.log(`PASS ${engine}: 320/375/390/430px, Oct/Nov/Dec selection and blank dismissal, spacing, dark mode, auto 10% receipts, empty inbox, all dashboard totals, reload persistence, tab motion and PWA cache`);
   } finally { await context.close(); }
 
   const reduced = await contextFor(browser, fixture, { reducedMotion: "reduce", viewport: { width: 320, height: 568 } });
   try {
     assert.equal(await reduced.page.locator(".bar-growth").first().evaluate(el => getComputedStyle(el).animationName), "none");
-    await confirmFirst(reduced.page);
-    assert.equal(await reduced.page.locator('[data-count-key="received-income"]').innerText(), cny(945));
+    assert.equal(await reduced.page.locator('[data-count-key="received-income"]').innerText(), cny(1526));
     assert.equal(await reduced.page.locator(".chart-tooltip").evaluate(el => getComputedStyle(el).transitionDuration), "0s");
     assert.deepEqual(reduced.errors, []);
     console.log(`PASS ${engine}: prefers-reduced-motion, immediate final amounts and no chart animation`);

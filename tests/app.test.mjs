@@ -564,6 +564,90 @@ test("changing gross or withholding recalculates the editable confirmation net f
   assert.deepEqual(Array.from(net), ["49.63", "55.15"]);
 });
 
+test("CHPY confirmation drafts 10% withholding with cent rounding", () => {
+  const a = app(fixture());
+  a.run(`state.assets[0].ticker = "CHPY";
+    state.transactions.push({
+      id: "chpy-due", assetId: "a", type: "dividend", status: "announced",
+      date: "2026-09-01", paymentDate: "2026-09-01",
+      shareCount: 11, perShare: 0.3851,
+      grossDividend: 11 * 0.3851, taxAndFees: 0, netDividend: 11 * 0.3851,
+      note: "由动态股息数据自动生成，到账后请确认"
+    });`);
+  assert.deepEqual(JSON.parse(a.run('JSON.stringify(withholdingAmountsFromGross(11 * 0.3851, 10))')), {
+    grossDividend: 4.24, taxAndFees: 0.42, netDividend: 3.82
+  });
+  assert.deepEqual(JSON.parse(a.run('JSON.stringify(confirmDividendDraftAmounts(state.transactions.find(tx => tx.id === "chpy-due"), state.assets[0]))')), {
+    taxPercent: 10, grossDividend: 4.24, taxAndFees: 0.42, netDividend: 3.82
+  });
+  const html = a.run('renderConfirmDividendModal("chpy-due")');
+  assert.match(html, /name="grossDividend"[^>]*value="4\.24"/);
+  assert.match(html, /name="taxAndFees"[^>]*value="0\.42"/);
+  assert.match(html, /name="netDividend"[^>]*value="3\.82"/);
+  assert.match(html, /name="taxPercent" value="10"/);
+});
+
+test("editing pre-tax on confirmation recalculates tax and net; zero tax override stays valid", () => {
+  const a = app(fixture());
+  const values = JSON.parse(a.run(`(() => {
+    const form = { elements: {
+      taxPercent: { value: "10" },
+      grossDividend: { value: "4.24" },
+      taxAndFees: { value: "0.00" },
+      netDividend: { value: "4.24" },
+    } };
+    syncConfirmDividendTaxFromGross(form);
+    const afterDefault = [form.elements.taxAndFees.value, form.elements.netDividend.value];
+    form.elements.grossDividend.value = "10.00";
+    syncConfirmDividendTaxFromGross(form);
+    const afterGross = [form.elements.taxAndFees.value, form.elements.netDividend.value];
+    form.elements.taxAndFees.value = "0";
+    syncConfirmDividendNet(form);
+    const afterZeroTax = [form.elements.taxAndFees.value, form.elements.netDividend.value];
+    form.elements.taxPercent.value = "0";
+    form.elements.grossDividend.value = "8.88";
+    syncConfirmDividendTaxFromGross(form);
+    const afterZeroRate = [form.elements.taxAndFees.value, form.elements.netDividend.value];
+    return JSON.stringify({ afterDefault, afterGross, afterZeroTax, afterZeroRate });
+  })()`));
+  assert.deepEqual(values.afterDefault, ["0.42", "3.82"]);
+  assert.deepEqual(values.afterGross, ["1.00", "9.00"]);
+  assert.deepEqual(values.afterZeroTax, ["0", "10.00"]);
+  assert.deepEqual(values.afterZeroRate, ["0.00", "8.88"]);
+});
+
+test("expected announced estimates and confirmation drafts share the same 10% withholding math", () => {
+  const a = app(fixture());
+  a.run(`state.assets[0].remoteDividends = [{ exDate: "2026-08-10", paymentDate: "2026-09-01", amount: 0.3851 }];
+    state.transactions = [{ id: "b", assetId: "a", type: "buy", date: "2026-01-01", shares: 11, price: 90 }];
+    syncDeclaredDividendTransactions(state.assets[0]);`);
+  const tx = JSON.parse(a.run('JSON.stringify(state.transactions.find(item => item.type === "dividend"))'));
+  assert.equal(tx.grossDividend, 4.24);
+  assert.equal(tx.taxAndFees, 0.42);
+  assert.equal(tx.netDividend, 3.82);
+  assert.equal(a.run("getObservedNetFactor({ asset: state.assets[0] })"), 0.9);
+  assert.deepEqual(JSON.parse(a.run(`JSON.stringify(confirmDividendDraftAmounts(state.transactions.find(item => item.type === "dividend"), state.assets[0]))`)), {
+    taxPercent: 10, grossDividend: 4.24, taxAndFees: 0.42, netDividend: 3.82
+  });
+});
+
+test("confirmation draft does not rewrite historically received dividend amounts", () => {
+  const a = app(fixture());
+  a.run(`state.transactions.push({
+      id: "old", assetId: "a", type: "dividend", status: "received",
+      date: "2026-08-01", actualDate: "2026-08-01",
+      shareCount: 11, perShare: 0.3851,
+      grossDividend: 4.24, taxAndFees: 0, netDividend: 4.24, note: "historical"
+    });
+    autoBookDueDividends();
+    syncDeclaredDividendTransactions(state.assets[0]);`);
+  const old = JSON.parse(a.run('JSON.stringify(state.transactions.find(tx => tx.id === "old"))'));
+  assert.equal(old.status, "received");
+  assert.equal(old.taxAndFees, 0);
+  assert.equal(old.netDividend, 4.24);
+  assert.equal(old.note, "historical");
+});
+
 test("confirmation validates empty, invalid and over-withheld amounts before saving", () => {
   const a = app(fixture());
   const valid = '{actualDate:"2026-09-18",grossDividend:"55.15",taxAndFees:"5.52",netDividend:"49.63"}';

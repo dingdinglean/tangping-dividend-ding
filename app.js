@@ -1,6 +1,6 @@
-import { configureMarketEndpoint, refreshSnapshot, fetchUsdCnyRate, fetchAlphaQuote, fetchAlphaDividends, fetchAlphaMonthlyAdjustedDividends, fetchAlphaOverviewDividend, wait } from "./market-data.js?v=7.7.8";
-import { latestCompletedUsTradingSession } from "./market-calendar.js?v=7.7.8";
-import { APP_VERSION } from "./pwa-release.js?v=7.7.8";
+import { configureMarketEndpoint, refreshSnapshot, fetchUsdCnyRate, fetchAlphaQuote, fetchAlphaDividends, fetchAlphaMonthlyAdjustedDividends, fetchAlphaOverviewDividend, wait } from "./market-data.js?v=7.7.9";
+import { latestCompletedUsTradingSession } from "./market-calendar.js?v=7.7.9";
+import { APP_VERSION } from "./pwa-release.js?v=7.7.9";
 
 const STORAGE_KEY = "tangping-dividend.v1";
 const DELETE_BACKUP_KEY = "tangping-dividend.backup-before-delete";
@@ -401,6 +401,28 @@ function autoBookNote(taxPercent) {
 
 function declaredDividendNote() {
   return "由动态股息数据自动生成，到账后将按预扣税自动入账";
+}
+
+function confirmDividendDraftAmounts(tx, asset) {
+  const taxPercent = dividendTaxPercentFor(asset);
+  const grossSource = dividendGrossForWithholding(tx);
+  if (grossSource === null) {
+    return { taxPercent, grossDividend: null, taxAndFees: null, netDividend: null };
+  }
+  return { taxPercent, ...withholdingAmountsFromGross(grossSource, taxPercent) };
+}
+
+function syncConfirmDividendTaxFromGross(form) {
+  const rawRate = Number(form.elements.taxPercent?.value);
+  const taxPercent = Number.isFinite(rawRate) ? rawRate : DEFAULT_DIVIDEND_TAX_PERCENT;
+  const amounts = withholdingAmountsFromGross(form.elements.grossDividend.value, taxPercent);
+  if (!amounts) {
+    form.elements.taxAndFees.value = "";
+    form.elements.netDividend.value = "";
+    return;
+  }
+  form.elements.taxAndFees.value = amounts.taxAndFees.toFixed(2);
+  form.elements.netDividend.value = amounts.netDividend.toFixed(2);
 }
 
 function syncConfirmDividendNet(form) {
@@ -1546,24 +1568,37 @@ function renderConfirmDividendModal(transactionId) {
   const tx = state.transactions.find((item) => item.id === transactionId);
   const asset = tx ? getAsset(tx.assetId) : null;
   if (!tx) return "";
-  const initialNetCents = calculatedNetDividendCents(tx.grossDividend, tx.taxAndFees);
-  const initialNet = initialNetCents === null || initialNetCents < 0 ? "" : formatUsdCents(initialNetCents);
   const done = Boolean(modal?.confirmationDone);
+  const draft = done
+    ? {
+        taxPercent: dividendTaxPercentFor(asset),
+        grossDividend: number(tx.grossDividend),
+        taxAndFees: number(tx.taxAndFees),
+        netDividend: number(tx.netDividend),
+      }
+    : confirmDividendDraftAmounts(tx, asset);
+  const moneyOrBlank = (value) => (value === null || value === undefined || !Number.isFinite(Number(value)) ? "" : Number(value).toFixed(2));
+  const grossValue = moneyOrBlank(draft.grossDividend);
+  const taxValue = moneyOrBlank(draft.taxAndFees);
+  const netValue = moneyOrBlank(draft.netDividend);
+  const summaryGross = draft.grossDividend === null || draft.grossDividend === undefined ? number(tx.grossDividend) : draft.grossDividend;
+  const summaryNet = draft.netDividend === null || draft.netDividend === undefined ? number(tx.netDividend) : draft.netDividend;
   return `<div class="modal-backdrop" data-action="close-modal"><div class="modal ${done ? "receipt-confirmed" : ""}" data-modal-panel role="dialog" aria-modal="true" aria-labelledby="confirmDividendTitle"><div class="modal-handle"></div><div class="modal-head"><h3 id="confirmDividendTitle">确认 ${escapeHtml(asset?.ticker || "")} 股息到账</h3><button class="icon-btn" data-action="close-modal" aria-label="关闭到账确认">×</button></div>
     <section class="confirm-summary">
       <div><span>除息日</span><strong>${escapeHtml(tx.exDate || "—")}</strong></div>
       <div><span>计划到账</span><strong>${escapeHtml(tx.paymentDate || tx.date)}</strong></div>
       <div><span>每股股息</span><strong>$${number(tx.perShare).toFixed(6)}</strong></div>
       <div><span>对应股数</span><strong>${number(tx.shareCount).toFixed(4).replace(/\.0+$/, "")}</strong></div>
-      <div><span>预计税前</span><strong>${money(number(tx.grossDividend), "USD")}</strong></div>
-      <div><span>预计净到账</span><strong>${money(number(tx.netDividend), "USD")}</strong></div>
+      <div><span>预计税前</span><strong>${money(number(summaryGross), "USD")}</strong></div>
+      <div><span>预计净到账</span><strong>${money(number(summaryNet), "USD")}</strong></div>
     </section>
     <form id="confirmDividendForm" class="form-grid">
       <input type="hidden" name="transactionId" value="${tx.id}" />
+      <input type="hidden" name="taxPercent" value="${draft.taxPercent}" />
       <div class="form-row"><label>实际到账日期</label><input class="input" type="date" name="actualDate" value="${tx.actualDate || todayKey()}" required /></div>
-      <div class="form-row"><label>实际税前股息（USD）</label><input class="input" type="number" name="grossDividend" step="0.01" min="0" value="${number(tx.grossDividend).toFixed(2)}" required /></div>
-      <div class="form-row"><label>预扣税与费用（USD）</label><input class="input" type="number" name="taxAndFees" step="0.01" min="0" value="${number(tx.taxAndFees).toFixed(2)}" /></div>
-      <div class="form-row"><label>实际净到账（USD）</label><input class="input" type="number" name="netDividend" step="0.01" min="0" value="${initialNet}" required /></div>
+      <div class="form-row"><label>实际税前股息（USD）</label><input class="input" type="number" name="grossDividend" step="0.01" min="0" value="${grossValue}" required /></div>
+      <div class="form-row"><label>预扣税与费用（USD）</label><input class="input" type="number" name="taxAndFees" step="0.01" min="0" value="${taxValue}" /></div>
+      <div class="form-row"><label>实际净到账（USD）</label><input class="input" type="number" name="netDividend" step="0.01" min="0" value="${netValue}" required /></div>
       <div class="form-row"><label>备注</label><textarea name="note" placeholder="例如：IBKR 实际到账">${escapeHtml(tx.note || "")}</textarea></div>
       <button class="btn primary full ${done ? "receipt-success" : ""}" type="submit" ${done ? "disabled" : ""}>${done ? "✓ 已收到" : "确认已到账"}</button>
     </form>
@@ -1604,7 +1639,8 @@ function bindEvents() {
   const confirmDividendForm = document.querySelector("#confirmDividendForm");
   if (confirmDividendForm) {
     confirmDividendForm.addEventListener("submit", submitConfirmDividend);
-    ["grossDividend", "taxAndFees"].forEach((field) => confirmDividendForm.elements[field].addEventListener("input", () => syncConfirmDividendNet(confirmDividendForm)));
+    confirmDividendForm.elements.grossDividend.addEventListener("input", () => syncConfirmDividendTaxFromGross(confirmDividendForm));
+    confirmDividendForm.elements.taxAndFees.addEventListener("input", () => syncConfirmDividendNet(confirmDividendForm));
   }
   const displaySettingsForm = document.querySelector("#displaySettingsForm");
   if (displaySettingsForm) displaySettingsForm.addEventListener("submit", submitDisplaySettings);

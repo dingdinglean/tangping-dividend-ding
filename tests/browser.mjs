@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import http from "node:http";
 import { pathToFileURL } from "node:url";
 import { createMarketService, createServer } from "../server/server.mjs";
@@ -46,7 +46,10 @@ async function testChpyLedger(browser, engine) {
     await page.waitForSelector(".income-hero");
     await page.locator('[data-tab="portfolio"]').click();
     await page.getByRole("button", { name: "展开 CHPY 详情", exact: true }).click();
-    await page.screenshot({ path: `/opt/cursor/artifacts/chpy-${engine.toLowerCase()}-portfolio.png`, fullPage: true });
+    if (process.env.UI_SCREENSHOT_DIR) {
+      await mkdir(process.env.UI_SCREENSHOT_DIR, { recursive: true });
+      await page.screenshot({ path: `${process.env.UI_SCREENSHOT_DIR}/chpy-${engine.toLowerCase()}-portfolio.png`, fullPage: true });
+    }
     assert.match(await page.locator(".asset-card-compact.is-expanded").innerText(), /每周/);
     await page.locator('[data-tab="calendar"]').click();
     for (let step = 0; step < 6 && await page.locator('[data-date="2026-10-01"]').count() === 0; step += 1) await page.locator('[data-action="prev-month"]').click();
@@ -63,7 +66,7 @@ async function testChpyLedger(browser, engine) {
     assert.equal(stored.transactions.filter((tx) => tx.exDate === "2026-09-30" && tx.status === "received").length, 1);
     assert.equal(stored.transactions.find((tx) => tx.id === "buy").shares, 8);
     await page.locator('[data-tab="home"]').click();
-    await page.screenshot({ path: `/opt/cursor/artifacts/chpy-${engine.toLowerCase()}-home.png`, fullPage: true });
+    if (process.env.UI_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.UI_SCREENSHOT_DIR}/chpy-${engine.toLowerCase()}-home.png`, fullPage: true });
     const shown = await page.evaluate(() => {
       const saved = JSON.parse(localStorage.getItem("tangping-dividend.v1"));
       const receivedRows = saved.transactions.filter((tx) => tx.type === "dividend" && tx.status === "received");

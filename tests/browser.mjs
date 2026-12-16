@@ -254,7 +254,7 @@ try {
     const schdPage = await schdContext.newPage();
     await schdPage.goto(base);
     await schdPage.evaluate(data => {
-      delete data.migrations.schd;
+      data.migrations = { xqqi: true, chpy: true, tdaq: true };
       localStorage.setItem("tangping-dividend.v1", JSON.stringify(data));
       localStorage.setItem("tangping-dividend.backup-before-delete", '{"marker":"keep"}');
     }, fixture);

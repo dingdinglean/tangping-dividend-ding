@@ -27,7 +27,7 @@ async function testChpyLedger(browser, engine) {
   try {
     const ledger = {
       version: 1,
-      migrations: { xqqi: true, chpy: true, tdaq: true },
+      migrations: { xqqi: true, chpy: true, tdaq: true, schd: true },
       settings: { displayCurrency: "CNY", exchangeRate: 7, autoRefresh: false, marketDataMode: "snapshot", theme: "light", freedomMilestones: [
         { id: "insurance", name: "保费自由", amountCny: 1000 }, { id: "meals", name: "三餐自由", amountCny: 2500 },
         { id: "semi-retired", name: "半步退休", amountCny: 6000 }, { id: "journey", name: "诗和远方", amountCny: 12000 }, { id: "life", name: "人生自由", amountCny: 20000 },
@@ -249,6 +249,30 @@ try {
   assert.deepEqual(errors,[]);
   console.log("PASS Chromium: mobile home/portfolio/calendar/settings, sheets, appearance, and no page errors");
   await context.close();
+  const schdContext = await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  try {
+    const schdPage = await schdContext.newPage();
+    await schdPage.goto(base);
+    await schdPage.evaluate(data => {
+      delete data.migrations.schd;
+      localStorage.setItem("tangping-dividend.v1", JSON.stringify(data));
+      localStorage.setItem("tangping-dividend.backup-before-delete", '{"marker":"keep"}');
+    }, fixture);
+    for (let i = 0; i < 2; i++) {
+      await schdPage.reload();
+      await schdPage.locator(".floating-add").click();
+      assert.equal(await schdPage.locator("#txAsset option").filter({hasText:/^SCHD ·/}).count(), 1);
+    }
+    const saved = await schdPage.evaluate(() => ({
+      ledger: JSON.parse(localStorage.getItem("tangping-dividend.v1")),
+      backup: localStorage.getItem("tangping-dividend.backup-before-delete"),
+    }));
+    assert.equal(saved.ledger.assets.find(asset => asset.ticker === "SCHD").frequency, "quarterly");
+    assert.equal(saved.ledger.migrations.schd, true);
+    assert.deepEqual(saved.ledger.transactions, fixture.transactions);
+    assert.equal(saved.backup, '{"marker":"keep"}');
+    console.log("PASS Chromium: SCHD trade picker migration is idempotent on mobile viewport");
+  } finally { await schdContext.close(); }
   await testChpyLedger(browser, "Chromium");
   // Upgrade a controlled v6 cache to v7 and count real page navigations.
   let legacy=true;

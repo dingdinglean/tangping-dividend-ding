@@ -10,12 +10,12 @@ class FixedDate extends Date {
   constructor(...args) { super(...(args.length ? args : ["2026-09-05T12:00:00Z"])); }
   static now() { return new Date("2026-09-05T12:00:00Z").getTime(); }
 }
-function app(saved, { systemDark = false, now = "2026-09-05T12:00:00Z" } = {}) {
+function app(saved, { systemDark = false, now = "2026-09-05T12:00:00Z", backups = [] } = {}) {
   class ClockDate extends Date {
     constructor(...args) { super(...(args.length ? args : [now])); }
     static now() { return new Date(now).getTime(); }
   }
-  const storage = new Map(saved ? [["tangping-dividend.v1", JSON.stringify(saved)]] : []);
+  const storage = new Map([...backups, ...(saved ? [["tangping-dividend.v1", JSON.stringify(saved)]] : [])]);
   const themeColor = { content: "#f4f4f6" };
   const documentElement = { dataset: {}, style: {} };
   const mediaQuery = { matches: systemDark, addEventListener(type, listener) { if (type === "change") this.listener = listener; } };
@@ -31,7 +31,7 @@ function app(saved, { systemDark = false, now = "2026-09-05T12:00:00Z" } = {}) {
   return { run: (code) => vm.runInContext(code, context), context, storage, themeColor, documentElement, mediaQuery };
 }
 function fixture() {
-  return { version: 1, migrations: { xqqi: true, chpy: true, tdaq: true }, settings: { marketDataMode: "direct", alphaVantageApiKey: "TEST-ONLY", exchangeRate: 7, autoRefresh: true, customSetting: "keep" },
+  return { version: 1, migrations: { xqqi: true, chpy: true, tdaq: true, schd: true }, settings: { marketDataMode: "direct", alphaVantageApiKey: "TEST-ONLY", exchangeRate: 7, autoRefresh: true, customSetting: "keep" },
     assets: [{ id: "a", ticker: "TEST", frequency: "monthly", currentPrice: 100, priceDate: "2026-09-04", manualDividendYieldPercent: 12, remoteDividends: [] }],
     transactions: [{ id: "b", assetId: "a", type: "buy", date: "2026-01-01", shares: 100, price: 90 }] };
 }
@@ -806,7 +806,7 @@ test("a lagging snapshot cannot replace a newer verified close or claim full pri
 
 
 test("XQQI migration preserves original ledger and backup and runs only once", () => {
-  const saved = fixture(); delete saved.migrations;
+  const saved = fixture(); saved.migrations = { schd: true };
   saved.assets[0].dividendTaxPercent = 10;
   const a = app(saved);
   a.storage.set("tangping-dividend.backup-before-delete", "original-backup");
@@ -830,7 +830,7 @@ test("XQQI migration preserves original ledger and backup and runs only once", (
 });
 test("manually added XQQI is recognized by normalized ticker or API symbol without changing its ID", () => {
   for (const fields of [{ticker:" xqqi "}, {ticker:"Custom", apiSymbol:"XQQI"}]) {
-    const saved = fixture(); delete saved.migrations;
+    const saved = fixture(); saved.migrations = { schd: true };
     Object.assign(saved.assets[0], fields);
     const a = app(saved);
     assert.equal(a.run("state.assets.length"), 3);
@@ -912,7 +912,7 @@ test("a missing session change stays blank and a real zero still renders", async
 
 test("XQQI quote refresh, distributions, tax edit and zero-share display", async () => {
   const saved = fixture();
-  delete saved.migrations;
+  saved.migrations = { schd: true };
   const a = app(saved);
   const original = JSON.parse(JSON.stringify(saved.assets[0]));
   a.context.fetchAlphaQuote = async (symbol) => symbol === "XQQI"
@@ -1334,3 +1334,42 @@ test("TDAQ monthly cash uses pay dates, entitled shares, calendar, and chart wit
   assert.doesNotMatch(a.run('renderAssetCard(calculatePortfolio().positions.find(item => item.asset.ticker === "TDAQ"))'), /每周/);
 });
 
+
+test("SCHD upgrade restores the trade picker once with zero shares and preserves the ledger", () => {
+  const saved = fixture();
+  delete saved.migrations.schd;
+  saved.assets[0].name = "Test asset";
+  saved.transactions.push({ id: "received", assetId: "a", type: "dividend", date: "2026-04-02", status: "received", netDividend: 12 });
+  const previous = app(saved);
+  saved.settings = JSON.parse(previous.run("JSON.stringify(state.settings)"));
+  const backups = [
+    ["tangping-dividend.backup-before-upgrade", JSON.stringify({ raw: JSON.stringify(fixture()) })],
+    ["tangping-dividend.backup-before-delete", JSON.stringify({ deletedAssetId: "schd-deleted", state: fixture() })],
+  ];
+  const a = app(saved, { backups });
+  const key = "tangping-dividend.v1";
+  a.run("saveState()");
+  const current = JSON.parse(a.storage.get(key));
+  assert.deepEqual(current.transactions, saved.transactions);
+  assert.deepEqual(current.settings, saved.settings);
+  for (const [k, v] of backups) assert.equal(a.storage.get(k), v);
+  const schd = current.assets.find(asset => asset.ticker === "SCHD");
+  assert.equal(schd.frequency, "quarterly");
+  assert.equal(a.run('calculatePortfolio().positions.find(p => p.asset.ticker === "SCHD").shares'), 0);
+  assert.match(a.run("modal = {}; renderTransactionModal()"), /SCHD/);
+  assert.equal(app(current).run('state.assets.filter(asset => asset.ticker === "SCHD").length'), 1);
+  current.assets = current.assets.filter(asset => asset.ticker !== "SCHD");
+  assert.equal(app(current).run('state.assets.some(asset => asset.ticker === "SCHD")'), false);
+});
+
+test("SCHD upgrade does not duplicate or overwrite an existing customized ticker", () => {
+  const saved = fixture();
+  delete saved.migrations.schd;
+  saved.assets.push({ id: "keep-schd", ticker: "schd", name: "my custom SCHD", frequency: "quarterly", currentPrice: 29 });
+  saved.transactions.push({ id: "schd-buy", assetId: "keep-schd", type: "buy", shares: 8, price: 20, date: "2026-01-02" });
+  const a = app(saved);
+  assert.equal(a.run('state.assets.filter(asset => asset.ticker.toUpperCase() === "SCHD").length'), 1);
+  assert.equal(a.run('state.assets.find(asset => asset.id === "keep-schd").name'), "my custom SCHD");
+  assert.equal(a.run('calculatePortfolio().positions.find(p => p.asset.id === "keep-schd").shares'), 8);
+  assert.equal(a.run("state.migrations.schd"), true);
+});

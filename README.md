@@ -71,7 +71,7 @@ GitHub 可以延迟或直接不创建 schedule 运行。没被创建的事件在
 
 打开页面会注册模块化 Service Worker（`updateViaCache: "none"`）并调用 `registration.update()`。新版本 `skipWaiting` 后接管页面，并只删除名称以 `tangping-dividend-` 开头、且不是当前版本的 Cache Storage。行情快照缓存 `tangping-market-snapshots-v2` 会留下，供离线回退。持仓、交易、设置和删除前备份在这台设备的 `localStorage`（`tangping-dividend.v1`、`tangping-dividend.backup-before-delete`）。升级前若需要补目录，会先把当时的原始字符串写入 `tangping-dividend.backup-before-upgrade`，已有副本不会被后一次打开覆盖。这不是 GitHub 上的云端备份，也恢复不了另一台手机里的数据。应用版本没有写进存储键，避免一次发布把旧账本留在浏览器里却不再打开。
 
-已发布过的应用壳缓存名包括 `tangping-dividend-v1`（仓库初次提交）、`tangping-dividend-v7.1`、`tangping-dividend-v7.3`、`tangping-dividend-v7.7.4` 和升级前的 `tangping-dividend-v8.2`。当前名是 `tangping-dividend-v7.7.5`。`tangping-dividend-v7.3.0` 和 `v7.3` 不是同一个缓存。`npm test` 会模拟这些旧缓存加上旧账本，跑当前 worker 的 `activate`，并确认交易、设置、删除前备份和升级前副本键还在。GitHub Actions 工作流 **Test** 在 pull request 上运行同一套 `npm test`。
+已发布过的应用壳缓存名包括 `tangping-dividend-v1`（仓库初次提交）、`tangping-dividend-v7.1`、`tangping-dividend-v7.3`、`tangping-dividend-v7.7.4` 和升级前的 `tangping-dividend-v8.2`。当前名是 `tangping-dividend-v7.7.10`。`tangping-dividend-v7.3.0` 和 `v7.3` 不是同一个缓存。`npm test` 会模拟这些旧缓存加上旧账本，跑当前 worker 的 `activate`，并确认交易、设置、删除前备份和升级前副本键还在。GitHub Actions 工作流 **Test** 在 pull request 上运行同一套 `npm test`。
 
 ### Safari 与 iOS（没有在 iPhone 上验证）
 

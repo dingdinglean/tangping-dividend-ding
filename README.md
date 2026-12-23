@@ -2,7 +2,7 @@
 
 移动端美股股息记录 PWA。
 
-- 默认标的：QQQI、SPYI、QNDX、SCHD、XQQI、CHPY、TDAQ
+- 默认标的：QQQI、SPYI、QNDX、SCHD、XQQI、CHPY、TDAQ、GPIQ、GPIX
 - GitHub Actions 每天生成公开行情快照，App 关闭后仍更新；手机默认不需要 Key 或服务器 URL
 - 启动、回到前台、恢复联网时自动读取最近快照；失败保留旧值与原获取时间
 - 股息到账由用户确认
@@ -52,12 +52,12 @@ GitHub 可以延迟或直接不创建 schedule 运行。没被创建的事件在
 
 ### 快照内容与额度
 
-- 默认 QQQI、SPYI、QNDX、SCHD、XQQI、CHPY。每个行情记录保存 `symbol / price / price_date / source / fetched_at`；只有 `price_date` 等于最近完成交易日才会被写为有效值。Nasdaq 历史表落后时先用 Nasdaq 官方收盘，再用 Alpha Vantage，最后用 Yahoo 日线。CHPY 的价格在这三处都失败时，才使用 YieldMax 页面的 Closing Price，并且日期必须等于已完成交易日；NAV 不会写入市价。
+- 默认 QQQI、SPYI、QNDX、SCHD、XQQI、CHPY、TDAQ、GPIQ、GPIX。每个行情记录保存 `symbol / price / price_date / source / fetched_at`；只有 `price_date` 等于最近完成交易日才会被写为有效值。Nasdaq 历史表落后时先用 Nasdaq 官方收盘，再用 Alpha Vantage，最后用 Yahoo 日线。CHPY 的价格在这三处都失败时，才使用 YieldMax 页面的 Closing Price，并且日期必须等于已完成交易日；NAV 不会写入市价。
 - USD/CNY 单独每日刷新，保存 `rate / fx_date / source / fetched_at`；主源 Frankfurter 失败时使用 Open Exchange Rates。所有行情源失败时保留旧记录并标记 `stale`。页面在价格日期不是最近完成交易日时，仍用上一笔收盘价估算市值和预期现金流，并写明日期和“沿用上一交易日收盘价”；完全没有价格时不计入总市值。
-- QQQI、SPYI、XQQI 使用 NEOS 官方 `Distribution Rate`；QNDX 在派息历史不足时使用 State Street 的 `30 Day SEC Yield`；SCHD 使用实际 distributions 的 TTM。CHPY 只读取 [YieldMax 美国官网](https://yieldmaxetfs.com/our-etfs/chpy/)（NYSE Arca，CUSIP 88636R693）。页面必须同时出现该名称、交易所和 CUSIP；爱尔兰 UCITS（ISIN IE000T8QD852，HANetf / 欧洲交易所）会被拒绝。CHPY 年预测用除息日落在最近 365 天内的已公布周派息之和；历史跨度不足 365 天时改为已有周派息均值乘以 52，并标明样本不足一年。发行方把最近一周年化后的 Distribution Rate 只作为对照保存，不当作预测。来源刷新失败时保留上次数值并标记过期。一只失败不会中断另外五只，也不会把整份快照标成最新。累计股息始终只来自用户确认的真实到账记录。
+- QQQI、SPYI、XQQI 使用 NEOS 官方 `Distribution Rate`；QNDX 在派息历史不足时使用 State Street 的 `30 Day SEC Yield`；SCHD、GPIQ、GPIX 使用实际 distributions 的 TTM。CHPY 只读取 [YieldMax 美国官网](https://yieldmaxetfs.com/our-etfs/chpy/)（NYSE Arca，CUSIP 88636R693）。页面必须同时出现该名称、交易所和 CUSIP；爱尔兰 UCITS（ISIN IE000T8QD852，HANetf / 欧洲交易所）会被拒绝。CHPY 年预测用除息日落在最近 365 天内的已公布周派息之和；历史跨度不足 365 天时改为已有周派息均值乘以 52，并标明样本不足一年。发行方把最近一周年化后的 Distribution Rate 只作为对照保存，不当作预测。来源刷新失败时保留上次数值并标记过期。一只失败不会中断另外五只，也不会把整份快照标成最新。累计股息始终只来自用户确认的真实到账记录。
 - 文件只包含白名单公开价格、每股派息、日期及刷新状态/计数；脚本不读取浏览器持仓、交易或到账记录，密钥仅从环境变量读取，不写入文件和日志。
 - 首次快照为空，等待配置 Secret 后真实抓取，不提供假行情。免费套餐未提供某接口时会回退或保留旧值，不承诺实时行情。
-- 同一密钥被其他程序使用、删除预算文件、强制取消流程或 push 失败可能影响共享额度；不要并行使用其他抓取器或清空快照。同一次 cron 不会并行两份，不同 cron 可以各自启动，提交时 rebase。七只 ETF 都还能对上已完成交易日、且派息历史仍在时，才记为最新并提交。源站失败时，只要每只都还留着上一笔真实收盘价和派息记录，就会把过期状态写进 `data/market.json` 再提交，然后工作流失败，避免旧文件继续显示为刚更新成功。价格或派息历史会因此丢失、响应损坏或 push 失败时，不覆盖已发布的上一份文件，并且该步失败。较短或空白的派息列表不会删掉已保存的除息记录。CHPY 或 TDAQ 抓取失败时，其余标的仍按各自结果更新；失败的那一只保留上一笔收盘和派息，并单独标成过期。
+- 同一密钥被其他程序使用、删除预算文件、强制取消流程或 push 失败可能影响共享额度；不要并行使用其他抓取器或清空快照。同一次 cron 不会并行两份，不同 cron 可以各自启动，提交时 rebase。九只 ETF 都还能对上已完成交易日、且派息历史仍在时，才记为最新并提交。源站失败时，只要每只都还留着上一笔真实收盘价和派息记录，就会把过期状态写进 `data/market.json` 再提交，然后工作流失败，避免旧文件继续显示为刚更新成功。价格或派息历史会因此丢失、响应损坏或 push 失败时，不覆盖已发布的上一份文件，并且该步失败。较短或空白的派息列表不会删掉已保存的除息记录。CHPY 或 TDAQ 抓取失败时，其余标的仍按各自结果更新；失败的那一只保留上一笔收盘和派息，并单独标成过期。
 
 ### GitHub Pages 更新与离线
 
@@ -71,7 +71,7 @@ GitHub 可以延迟或直接不创建 schedule 运行。没被创建的事件在
 
 打开页面会注册模块化 Service Worker（`updateViaCache: "none"`）并调用 `registration.update()`。新版本 `skipWaiting` 后接管页面，并只删除名称以 `tangping-dividend-` 开头、且不是当前版本的 Cache Storage。行情快照缓存 `tangping-market-snapshots-v2` 会留下，供离线回退。持仓、交易、设置和删除前备份在这台设备的 `localStorage`（`tangping-dividend.v1`、`tangping-dividend.backup-before-delete`）。升级前若需要补目录，会先把当时的原始字符串写入 `tangping-dividend.backup-before-upgrade`，已有副本不会被后一次打开覆盖。这不是 GitHub 上的云端备份，也恢复不了另一台手机里的数据。应用版本没有写进存储键，避免一次发布把旧账本留在浏览器里却不再打开。
 
-已发布过的应用壳缓存名包括 `tangping-dividend-v1`（仓库初次提交）、`tangping-dividend-v7.1`、`tangping-dividend-v7.3`、`tangping-dividend-v7.7.4` 和升级前的 `tangping-dividend-v8.2`。当前名是 `tangping-dividend-v7.7.11`。`tangping-dividend-v7.3.0` 和 `v7.3` 不是同一个缓存。`npm test` 会模拟这些旧缓存加上旧账本，跑当前 worker 的 `activate`，并确认交易、设置、删除前备份和升级前副本键还在。GitHub Actions 工作流 **Test** 在 pull request 上运行同一套 `npm test`。
+已发布过的应用壳缓存名包括 `tangping-dividend-v1`（仓库初次提交）、`tangping-dividend-v7.1`、`tangping-dividend-v7.3`、`tangping-dividend-v7.7.4` 和升级前的 `tangping-dividend-v8.2`。当前名是 `tangping-dividend-v7.7.12`。`tangping-dividend-v7.3.0` 和 `v7.3` 不是同一个缓存。`npm test` 会模拟这些旧缓存加上旧账本，跑当前 worker 的 `activate`，并确认交易、设置、删除前备份和升级前副本键还在。GitHub Actions 工作流 **Test** 在 pull request 上运行同一套 `npm test`。
 
 ### Safari 与 iOS（没有在 iPhone 上验证）
 
@@ -121,3 +121,7 @@ TDAQ 是 Cboe 上市的 TappAlpha Innovation 100 Growth & Daily Income ETF，美
 ## 独立行情兜底
 
 北京时间 08:30 的独立检查器、去重策略和腾讯云隔离部署模板见 [EXTERNAL-MARKET-WATCHDOG.md](docs/EXTERNAL-MARKET-WATCHDOG.md)。模板存在不代表服务器已安装；必须保留实际部署和下次定时执行证据。
+
+## GPIQ / GPIX（7.7.12）
+
+新增高盛的月配 ETF GPIQ（Nasdaq-100 Premium Income）和 GPIX（S&P 500 Premium Income）。仅一次性迁移零持仓目录；保留原有标的 ID、本地账本与设置，删除后不重复添加。股息率用已核实的最近 365 天派息之和除以收盘市价（TTM Distribution Yield），不等于未来保证收益。首次快照使用 2026-12-22 收盘价及 2025-05 至 2026-12 已公布每股派息；后续复用 Nasdaq / Alpha Vantage / Yahoo 数据链及独立行情检查器，不改变 API 额度或定时任务。

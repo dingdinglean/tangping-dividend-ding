@@ -1,6 +1,6 @@
-import { configureMarketEndpoint, refreshSnapshot, fetchUsdCnyRate, fetchAlphaQuote, fetchAlphaDividends, fetchAlphaMonthlyAdjustedDividends, fetchAlphaOverviewDividend, wait } from "./market-data.js?v=7.7.11";
-import { latestCompletedUsTradingSession } from "./market-calendar.js?v=7.7.11";
-import { APP_VERSION } from "./pwa-release.js?v=7.7.11";
+import { configureMarketEndpoint, refreshSnapshot, fetchUsdCnyRate, fetchAlphaQuote, fetchAlphaDividends, fetchAlphaMonthlyAdjustedDividends, fetchAlphaOverviewDividend, wait } from "./market-data.js?v=7.7.12";
+import { latestCompletedUsTradingSession } from "./market-calendar.js?v=7.7.12";
+import { APP_VERSION } from "./pwa-release.js?v=7.7.12";
 
 const STORAGE_KEY = "tangping-dividend.v1";
 const DELETE_BACKUP_KEY = "tangping-dividend.backup-before-delete";
@@ -54,8 +54,10 @@ const defaultState = {
     { id: crypto.randomUUID(), ticker: "XQQI", apiSymbol: "XQQI", name: "NEOS Boosted Nasdaq-100 High Income ETF", type: "ETF", frequency: "monthly", currentPrice: 0, priceUpdatedAt: null, priceTradingDay: null, priceDate: null, priceSource: null, remoteDividends: [], dividendUpdatedAt: null, dividendSource: null, dividendRate: null, dividendRateDate: null, dividendRateKind: null, dividendRateYieldType: null, dividendRateStale: false, dividendCoverage: null, manualDividendYieldPercent: null, role: "高现金流" },
     { id: crypto.randomUUID(), ticker: "CHPY", apiSymbol: "CHPY", name: "YieldMax Semiconductor Portfolio Option Income ETF", type: "ETF", frequency: "weekly", currentPrice: 0, priceUpdatedAt: null, priceTradingDay: null, priceDate: null, priceSource: null, remoteDividends: [], dividendUpdatedAt: null, dividendSource: null, dividendRate: null, dividendRateDate: null, dividendRateKind: null, dividendRateYieldType: null, dividendRateStale: false, dividendCoverage: null, manualDividendYieldPercent: null, role: "高现金流" },
     { id: crypto.randomUUID(), ticker: "TDAQ", apiSymbol: "TDAQ", name: "TappAlpha Innovation 100 Growth & Daily Income ETF", type: "ETF", frequency: "monthly", currentPrice: 0, priceUpdatedAt: null, priceTradingDay: null, priceDate: null, priceSource: null, remoteDividends: [], dividendUpdatedAt: null, dividendSource: null, dividendRate: null, dividendRateDate: null, dividendRateKind: null, dividendRateYieldType: null, dividendRateStale: false, dividendCoverage: null, manualDividendYieldPercent: null, role: "高现金流" },
+    { id: crypto.randomUUID(), ticker: "GPIQ", apiSymbol: "GPIQ", name: "Goldman Sachs Nasdaq-100 Premium Income ETF", type: "ETF", frequency: "monthly", currentPrice: 0, priceUpdatedAt: null, priceTradingDay: null, priceDate: null, priceSource: null, remoteDividends: [], dividendUpdatedAt: null, dividendSource: null, dividendRate: null, dividendRateDate: null, dividendRateKind: null, dividendRateYieldType: null, dividendRateStale: false, dividendCoverage: null, manualDividendYieldPercent: null, role: "高现金流" },
+    { id: crypto.randomUUID(), ticker: "GPIX", apiSymbol: "GPIX", name: "Goldman Sachs S&P 500 Premium Income ETF", type: "ETF", frequency: "monthly", currentPrice: 0, priceUpdatedAt: null, priceTradingDay: null, priceDate: null, priceSource: null, remoteDividends: [], dividendUpdatedAt: null, dividendSource: null, dividendRate: null, dividendRateDate: null, dividendRateKind: null, dividendRateYieldType: null, dividendRateStale: false, dividendCoverage: null, manualDividendYieldPercent: null, role: "高现金流" },
   ],
-  migrations: { xqqi: true, chpy: true, tdaq: true, schd: true },
+  migrations: { xqqi: true, chpy: true, tdaq: true, schd: true, gpiq: true, gpix: true },
   transactions: [],
 };
 
@@ -86,7 +88,7 @@ const displayedNumbers = new Map();
 let displayedFreedomProgress = null;
 
 // Never replace an in-progress form when a background request completes.
-function writeUpgradeBackupOnce(raw) {
+function writeUpgradeBackupOnce(raw, migration = "tdaq") {
   try {
     const existing = localStorage.getItem(UPGRADE_BACKUP_KEY);
     if (existing) {
@@ -95,7 +97,7 @@ function writeUpgradeBackupOnce(raw) {
     }
     localStorage.setItem(UPGRADE_BACKUP_KEY, JSON.stringify({
       createdAt: new Date().toISOString(),
-      migration: "tdaq",
+      migration,
       appVersion: APP_VERSION,
       raw,
     }));
@@ -162,9 +164,9 @@ function loadState() {
     // One-time catalog additions. Once handled, a later deletion stays deleted.
     // Keep a copy of the original localStorage string before saving changes.
     merged.migrations = { ...saved.migrations };
-    const catalog = [["xqqi", "XQQI"], ["chpy", "CHPY"], ["tdaq", "TDAQ"], ["schd", "SCHD"]];
+    const catalog = [["xqqi", "XQQI"], ["chpy", "CHPY"], ["tdaq", "TDAQ"], ["schd", "SCHD"], ["gpiq", "GPIQ"], ["gpix", "GPIX"]];
     const pending = catalog.filter(([flag]) => !merged.migrations[flag]);
-    if (pending.length && writeUpgradeBackupOnce(raw)) {
+    if (pending.length && writeUpgradeBackupOnce(raw, pending.some(([flag]) => flag === "tdaq") ? "tdaq" : pending.map(([flag]) => flag).join("+"))) {
       for (const [flag, ticker] of pending) {
         if (!merged.assets.some(asset => [asset.ticker, asset.apiSymbol].some(value => String(value || "").trim().toUpperCase() === ticker))) {
           merged.assets.push({ dividendDataQuality: null, dividendLastError: null, dividendNoData: false, snapshotAnnualDividendPerShare: 0, snapshotDividendYield: 0, ...structuredClone(defaultState.assets.find(asset => asset.ticker === ticker)) });

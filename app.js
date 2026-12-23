@@ -1,6 +1,6 @@
-import { configureMarketEndpoint, refreshSnapshot, fetchUsdCnyRate, fetchAlphaQuote, fetchAlphaDividends, fetchAlphaMonthlyAdjustedDividends, fetchAlphaOverviewDividend, wait } from "./market-data.js?v=7.7.10";
-import { latestCompletedUsTradingSession } from "./market-calendar.js?v=7.7.10";
-import { APP_VERSION } from "./pwa-release.js?v=7.7.10";
+import { configureMarketEndpoint, refreshSnapshot, fetchUsdCnyRate, fetchAlphaQuote, fetchAlphaDividends, fetchAlphaMonthlyAdjustedDividends, fetchAlphaOverviewDividend, wait } from "./market-data.js?v=7.7.11";
+import { latestCompletedUsTradingSession } from "./market-calendar.js?v=7.7.11";
+import { APP_VERSION } from "./pwa-release.js?v=7.7.11";
 
 const STORAGE_KEY = "tangping-dividend.v1";
 const DELETE_BACKUP_KEY = "tangping-dividend.backup-before-delete";
@@ -76,6 +76,8 @@ let autoRefreshRequested = false;
 const expandedAssetIds = new Set();
 // Presentation state only: never persisted with holdings or transactions.
 let selectedIncomeMonth = null;
+let selectedIncomeYear = null;
+let renderedIncomeCalendarYear = null;
 let renderedTab = null;
 let renderedModalKey = "";
 let animatePageEntry = false;
@@ -493,6 +495,48 @@ function isSnapshotMode() {
 
 function incomeChartYear(now = new Date()) {
   return now.getFullYear();
+}
+
+// Include years represented in the dividend ledger and the current local year.
+// Viewing another year never changes the ledger.
+function incomeChartYears(now = new Date()) {
+  const current = incomeChartYear(now);
+  const years = new Set([current]);
+  for (const tx of state.transactions) {
+    const date = String(tx.date || "");
+    if (tx.type !== "dividend" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const year = Number(date.slice(0, 4));
+    if (year <= current && year > 0) years.add(year);
+  }
+  return [...years].sort((a, b) => b - a);
+}
+
+function displayedIncomeYear(now = new Date()) {
+  const current = incomeChartYear(now);
+  if (renderedIncomeCalendarYear !== current) {
+    selectedIncomeYear = null;
+    selectedIncomeMonth = null;
+    renderedIncomeCalendarYear = current;
+  }
+  if (selectedIncomeYear !== null && !incomeChartYears(now).includes(selectedIncomeYear)) {
+    selectedIncomeYear = null;
+    selectedIncomeMonth = null;
+  }
+  return selectedIncomeYear ?? current;
+}
+
+// A suspended PWA may resume without a new market snapshot. Check the local
+// calendar independently of market refresh, without replacing an open form.
+function refreshIncomeChartYear(now = new Date()) {
+  if (currentTab === "home" && !modal && renderedIncomeCalendarYear !== incomeChartYear(now)) render();
+}
+
+function selectIncomeYear(year, now = new Date()) {
+  if (!incomeChartYears(now).includes(year)) return false;
+  displayedIncomeYear(now);
+  selectedIncomeYear = year === incomeChartYear(now) ? null : year;
+  selectedIncomeMonth = null;
+  return true;
 }
 
 function applyManualPrice(asset, price) {
@@ -986,21 +1030,20 @@ function estimateAnnualDividend(item, remoteForwardPerShare = 0) {
   return avgPerShare * item.shares * plan.multiplier;
 }
 
-function monthlyIncomeData(year) {
+function monthlyIncomeData(year, now = new Date()) {
   const received = Array(12).fill(0);
   const announced = Array(12).fill(0);
   const forecast = Array(12).fill(0);
   state.transactions.forEach((tx) => {
     const date = String(tx.date || "");
-    if (tx.type !== "dividend" || !date.startsWith(String(year))) return;
+    if (tx.type !== "dividend" || !date.startsWith(`${year}-`)) return;
     const month = Number(date.slice(5, 7)) - 1;
-    if (month < 0 || month > 11) return;
+    if (!Number.isInteger(month) || month < 0 || month > 11) return;
     if (tx.status === "received") received[month] += number(tx.netDividend);
     if (tx.status === "announced") announced[month] += number(tx.netDividend);
     if (tx.status === "forecast") forecast[month] += number(tx.netDividend);
   });
   // Derived projections are never written to the user's transaction ledger.
-  const now = new Date();
   calculatePortfolio().positions.forEach((item) => {
     if (item.shares <= 0 || item.annualForecast <= 0 || item.asset.frequency === "irregular") return;
     if (item.asset.frequency === "weekly") {
@@ -1160,8 +1203,9 @@ function renderMarketCaption() {
 function renderHome() {
   const { positions, totals } = calculatePortfolio();
   const caveat = estimateCaveat(positions);
-  const year = incomeChartYear();
-  const chart = monthlyIncomeData(year);
+  const now = new Date();
+  const year = displayedIncomeYear(now);
+  const chart = monthlyIncomeData(year, now);
   const monthExpected = getMonthlyPassiveIncomeUsd(totals);
   const monthlyIncomeCny = monthExpected * number(state.settings.exchangeRate, 7.2);
   const monthlyGoalUsd = state.settings.monthlyGoal / number(state.settings.exchangeRate, 7.2);
@@ -1175,6 +1219,7 @@ function renderHome() {
       <p>从第一笔持仓开始，自动汇总收益、里程碑和年度趋势。</p>
       <button class="btn primary" data-action="open-asset">添加第一笔持仓</button>
     </section>
+    ${state.transactions.some((tx) => tx.type === "dividend") ? renderIncomeChart(chart, monthlyGoalUsd, year) : ""}
     ${renderMarketCaption()}
   `;
 
@@ -1244,9 +1289,13 @@ function renderIncomeChart(chart, goalUsd, year = incomeChartYear()) {
     const total = values[i];
     return `<button type="button" class="bar-group" data-chart-month="${i}" data-chart-total="${total}" aria-label="${i + 1} 月 ${money(total)}" aria-pressed="false" style="--bar-delay:${i * 10}ms"><div class="bar-slot"><div class="bar-growth"><div class="bar-stack ${total > 0 ? "has-value" : ""}"><div class="bar received" style="height:${r}px"></div><div class="bar announced" style="height:${a}px"></div><div class="bar forecast" style="height:${f}px"></div></div></div></div><span class="month-label">${i + 1}月</span></button>`;
   }).join("");
+  const years = incomeChartYears();
+  const yearPicker = years.length > 1
+    ? `<select class="chart-year-select" data-income-year aria-label="切换股息统计年度">${years.map((item) => `<option value="${item}"${item === year ? " selected" : ""}>${item} 年</option>`).join("")}</select>`
+    : "";
   return `
-    <section class="card chart-card">
-      <div class="chart-head"><div class="eyebrow">${year} 年股息趋势</div><div class="chart-year-totals"><strong>${animatedMoney("chart-total", annualTotal)}</strong><small>已收到 ${animatedMoney("year-received", annualReceived)}</small></div></div>
+    <section class="card chart-card" data-chart-year="${year}">
+      <div class="chart-head"><div class="chart-year-heading"><div class="eyebrow">${year} 年股息趋势</div>${yearPicker}</div><div class="chart-year-totals"><strong>${animatedMoney("chart-total", annualTotal)}</strong><small>已收到 ${animatedMoney("year-received", annualReceived)}</small></div></div>
       <div class="chart-plot"><div class="chart-grid-lines">${[1, .5, 0].map((ratio) => `<i><span>${axisLabel(max * ratio)}</span></i>`).join("")}</div><div class="chart-bars ${animatePageEntry ? "is-entering" : ""}">${bars}</div><div class="chart-tooltip" role="status" aria-live="polite" aria-hidden="true"></div></div>
       <div class="legend"><span class="l1">已收到</span><span class="l2">已宣布</span><span class="l3">预测</span></div>
     </section>
@@ -1615,6 +1664,13 @@ function bindEvents() {
   }));
 
   const chart = document.querySelector(".chart-card");
+  chart?.querySelector("[data-income-year]")?.addEventListener("change", (event) => {
+    if (!selectIncomeYear(Number(event.target.value))) return;
+    const scroll = window.scrollY;
+    render();
+    document.querySelector("[data-income-year]")?.focus({ preventScroll: true });
+    window.scrollTo(0, scroll);
+  });
   chart?.addEventListener("click", (event) => {
     const bar = event.target.closest("[data-chart-month]");
     selectedIncomeMonth = bar ? Number(bar.dataset.chartMonth) : null;
@@ -2245,6 +2301,7 @@ render();
 if (storageReadError) showToast("原有数据无法读取，已保护原始内容；请在设置导出备份");
 setTimeout(() => maybeAutoRefresh(), 350);
 function requestAutoRefresh() {
+  refreshIncomeChartYear();
   lastAutoCheck = 0;
   if (autoCheckInProgress) { autoRefreshRequested = true; return; }
   maybeAutoRefresh();
@@ -2255,4 +2312,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") requestAutoRefresh();
 });
 window.addEventListener("resize", () => updateIncomeChartSelection({ animate: false }));
-setInterval(() => maybeAutoRefresh(), SNAPSHOT_POLL_MS);
+setInterval(() => {
+  refreshIncomeChartYear();
+  maybeAutoRefresh();
+}, SNAPSHOT_POLL_MS);

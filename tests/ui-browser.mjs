@@ -41,9 +41,10 @@ async function contextFor(browser, data = fixture, { clock = "2026-10-13T03:30:0
   const context = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, timezoneId: "Asia/Shanghai", ...options });
   await context.addInitScript(({data, clock}) => {
     const NativeDate = Date;
+    window.__uiClock = clock;
     window.Date = class extends NativeDate {
-      constructor(...args) { super(...(args.length ? args : [clock])); }
-      static now() { return new NativeDate(clock).getTime(); }
+      constructor(...args) { super(...(args.length ? args : [window.__uiClock])); }
+      static now() { return new NativeDate(window.__uiClock).getTime(); }
     };
     if (!sessionStorage.getItem("ui-fixture-seeded")) {
       localStorage.setItem("tangping-dividend.v1", JSON.stringify(data));
@@ -56,7 +57,7 @@ async function contextFor(browser, data = fixture, { clock = "2026-10-13T03:30:0
   await page.goto(base);
   await page.waitForSelector(".chart-bars");
   // Finish startup synchronization before checking animated DOM nodes.
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem("tangping-dividend.v1")).settings.lastMarketRefreshMessage.startsWith("1/1"));
+  if (data.settings.autoRefresh !== false) await page.waitForFunction(() => JSON.parse(localStorage.getItem("tangping-dividend.v1")).settings.lastMarketRefreshMessage.startsWith("1/1"));
   return { context, page, errors };
 }
 
@@ -195,6 +196,42 @@ async function runUi(browser, engine) {
     assert.deepEqual(reduced.errors, []);
     console.log(`PASS ${engine}: prefers-reduced-motion, immediate final amounts and no chart animation`);
   } finally { await reduced.context.close(); }
+
+  const rolloverFixture = structuredClone(fixture);
+  // Keep the October market fixture deliberately stale; test the calendar independently.
+  rolloverFixture.settings.autoRefresh = false;
+  const rollover = await contextFor(browser, rolloverFixture, { clock: "2026-12-31T15:59:59Z", viewport: { width: 320, height: 568 } });
+  try {
+    const { page } = rollover;
+    const chart = page.locator(".chart-card");
+    const annualReceived = page.locator('[data-count-key="year-received"]');
+    const allReceived = page.locator('[data-count-key="received-income"]');
+    const transactions = () => page.evaluate(() => JSON.parse(localStorage.getItem("tangping-dividend.v1")).transactions);
+    assert.equal(await chart.getAttribute("data-chart-year"), "2026");
+    const before = await annualReceived.getAttribute("data-count-value");
+    const total = await allReceived.getAttribute("data-count-value");
+    const ledger = await transactions();
+    assert.ok(Number(before) > 0);
+    // Beijing midnight while the page is still open, with no new snapshot.
+    await page.evaluate(() => {
+      window.__uiClock = "2026-12-31T16:00:00Z";
+      window.dispatchEvent(new Event("focus"));
+    });
+    await page.waitForFunction(() => document.querySelector(".chart-card").dataset.chartYear === "2027");
+    assert.equal(await annualReceived.getAttribute("data-count-value"), "0");
+    assert.equal(await allReceived.getAttribute("data-count-value"), total);
+    const yearSelect = page.getByRole("combobox", { name: "切换股息统计年度" });
+    assert.equal(await yearSelect.inputValue(), "2027");
+    await yearSelect.selectOption("2026");
+    assert.equal(await chart.getAttribute("data-chart-year"), "2026");
+    assert.equal(await annualReceived.getAttribute("data-count-value"), before);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await yearSelect.selectOption("2027");
+    assert.equal(await annualReceived.getAttribute("data-count-value"), "0");
+    assert.deepEqual(await transactions(), ledger);
+    assert.deepEqual(rollover.errors, []);
+    console.log(`PASS ${engine}: Beijing New Year rollover on focus, historic annual selection, 320px layout and unchanged ledger`);
+  } finally { await rollover.context.close(); }
 
   const old = structuredClone(fixture);
   old.settings.autoRefresh = true;

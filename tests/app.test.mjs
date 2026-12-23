@@ -28,7 +28,7 @@ function app(saved, { systemDark = false, now = "2026-09-05T12:00:00Z", backups 
     configureMarketEndpoint() {}, refreshSnapshot: async () => "test-snapshot", wait: async () => {}, console });
   vm.runInContext(source, context);
   vm.runInContext('render = () => {}; showToast = () => {};', context);
-  return { run: (code) => vm.runInContext(code, context), context, storage, themeColor, documentElement, mediaQuery };
+  return { run: (code) => vm.runInContext(code, context), context, storage, themeColor, documentElement, mediaQuery, setNow: (value) => { now = value; } };
 }
 function fixture() {
   return { version: 1, migrations: { xqqi: true, chpy: true, tdaq: true, schd: true }, settings: { marketDataMode: "direct", alphaVantageApiKey: "TEST-ONLY", exchangeRate: 7, autoRefresh: true, customSetting: "keep" },
@@ -758,6 +758,65 @@ test("income chart year follows the calendar year instead of a fixed 2026", () =
   assert.equal(a.run("incomeChartYear(new Date(2027, 0, 3))"), 2027);
   assert.match(a.run("renderHome()"), /2026 年股息趋势/);
   assert.match(a.run("renderIncomeChart(monthlyIncomeData(2027), 1, 2027)"), /2027 年股息趋势/);
+});
+
+test("annual chart rolls over while open, retains past receipts and never writes the ledger", () => {
+  const saved = fixture();
+  saved.transactions.push(
+    { id: "old", assetId: "a", type: "dividend", status: "received", date: "2025-12-31", netDividend: 20 },
+    { id: "dec", assetId: "a", type: "dividend", status: "received", date: "2026-12-31", netDividend: 50 },
+  );
+  const a = app(saved, { now: "2026-12-31T23:59:59" });
+  const original = a.storage.get("tangping-dividend.v1");
+  const ledger = a.run("JSON.stringify(state.transactions)");
+  const annualForecast = a.run("calculatePortfolio().totals.annualForecast");
+  assert.match(a.run("renderHome()"), /data-chart-year="2026"/);
+  assert.equal(a.run("monthlyIncomeData(2026).received[11]"), 50);
+  assert.equal(a.run("selectIncomeYear(2025)"), true);
+  assert.match(a.run("renderHome()"), /data-chart-year="2025"/);
+  assert.equal(a.run("monthlyIncomeData(2025).forecast.reduce((a,b)=>a+b,0)"), 0);
+  a.run("selectedIncomeMonth=11");
+  a.setNow("2027-01-01T00:00:00");
+  let renders = 0;
+  a.context.render = () => { renders++; a.run("renderHome()"); };
+  a.run('modal={type:"asset"};refreshIncomeChartYear()');
+  assert.equal(renders, 0, "midnight must not replace an open form");
+  a.run("modal=null;refreshIncomeChartYear()");
+  assert.equal(renders, 1);
+  assert.equal(a.run("selectedIncomeMonth"), null);
+  assert.equal(a.run("displayedIncomeYear()"), 2027);
+  assert.deepEqual(Array.from(a.run("incomeChartYears()")), [2027, 2026, 2025]);
+  assert.equal(a.run("monthlyIncomeData(2027).received.reduce((a,b)=>a+b,0)"), 0);
+  assert.ok(a.run("monthlyIncomeData(2027).forecast[0]") > 0);
+  assert.equal(a.run("calculatePortfolio().totals.received"), 70);
+  assert.equal(a.run("calculatePortfolio().totals.annualForecast"), annualForecast);
+  assert.equal(a.run("selectIncomeYear(2026)"), true);
+  assert.match(a.run("renderHome()"), /data-chart-year="2026"/);
+  assert.equal(a.run("monthlyIncomeData(2026).received[11]"), 50);
+  assert.equal(a.run("monthlyIncomeData(2026).forecast.reduce((a,b)=>a+b,0)"), 0);
+  assert.equal(a.run("selectIncomeYear(2099)"), false);
+  assert.equal(a.storage.get("tangping-dividend.v1"), original);
+  assert.equal(a.run("JSON.stringify(state.transactions)"), ledger);
+  a.setNow("2028-01-01T00:00:00");
+  a.run("refreshIncomeChartYear()");
+  assert.equal(a.run("displayedIncomeYear()"), 2028);
+});
+
+test("January receipts use the payment year, and history remains visible after selling all holdings", () => {
+  const saved = fixture();
+  saved.transactions.push(
+    { id: "dec", assetId: "a", type: "dividend", status: "received", date: "2026-12-31", netDividend: 50 },
+    { id: "jan", assetId: "a", type: "dividend", status: "received", date: "2027-01-02", actualDate: "2027-01-02", exDate: "2026-12-29", paymentDate: "2027-01-02", netDividend: 60 },
+    { id: "sell", assetId: "a", type: "sell", date: "2027-01-03", shares: 100, price: 100 },
+  );
+  const a = app(saved, { now: "2027-01-04T12:00:00" });
+  assert.equal(a.run("monthlyIncomeData(2027).received[0]"), 60);
+  assert.equal(a.run("monthlyIncomeData(2026).received[11]"), 50);
+  assert.equal(a.run("monthlyIncomeData(2027).forecast.reduce((a,b)=>a+b,0)"), 0);
+  assert.match(a.run("renderHome()"), /暂无持仓/);
+  assert.match(a.run("renderHome()"), /data-chart-year="2027"/);
+  assert.equal(a.run("selectIncomeYear(2026)"), true);
+  assert.match(a.run("renderHome()"), /data-chart-year="2026"/);
 });
 
 test("different published yield types stay labeled separately", () => {

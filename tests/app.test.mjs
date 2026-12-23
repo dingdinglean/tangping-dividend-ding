@@ -31,7 +31,7 @@ function app(saved, { systemDark = false, now = "2026-09-05T12:00:00Z", backups 
   return { run: (code) => vm.runInContext(code, context), context, storage, themeColor, documentElement, mediaQuery, setNow: (value) => { now = value; } };
 }
 function fixture() {
-  return { version: 1, migrations: { xqqi: true, chpy: true, tdaq: true, schd: true }, settings: { marketDataMode: "direct", alphaVantageApiKey: "TEST-ONLY", exchangeRate: 7, autoRefresh: true, customSetting: "keep" },
+  return { version: 1, migrations: { xqqi: true, chpy: true, tdaq: true, schd: true, gpiq: true, gpix: true }, settings: { marketDataMode: "direct", alphaVantageApiKey: "TEST-ONLY", exchangeRate: 7, autoRefresh: true, customSetting: "keep" },
     assets: [{ id: "a", ticker: "TEST", frequency: "monthly", currentPrice: 100, priceDate: "2026-09-04", manualDividendYieldPercent: 12, remoteDividends: [] }],
     transactions: [{ id: "b", assetId: "a", type: "buy", date: "2026-01-01", shares: 100, price: 90 }] };
 }
@@ -865,7 +865,7 @@ test("a lagging snapshot cannot replace a newer verified close or claim full pri
 
 
 test("XQQI migration preserves original ledger and backup and runs only once", () => {
-  const saved = fixture(); saved.migrations = { schd: true };
+  const saved = fixture(); saved.migrations = { schd: true, gpiq: true, gpix: true };
   saved.assets[0].dividendTaxPercent = 10;
   const a = app(saved);
   a.storage.set("tangping-dividend.backup-before-delete", "original-backup");
@@ -889,7 +889,7 @@ test("XQQI migration preserves original ledger and backup and runs only once", (
 });
 test("manually added XQQI is recognized by normalized ticker or API symbol without changing its ID", () => {
   for (const fields of [{ticker:" xqqi "}, {ticker:"Custom", apiSymbol:"XQQI"}]) {
-    const saved = fixture(); saved.migrations = { schd: true };
+    const saved = fixture(); saved.migrations = { schd: true, gpiq: true, gpix: true };
     Object.assign(saved.assets[0], fields);
     const a = app(saved);
     assert.equal(a.run("state.assets.length"), 3);
@@ -943,7 +943,7 @@ test("legacy four-ETF storage gains a zero XQQI holding and keeps the ledger", (
   const xqqi = stored.assets.find((row) => row.ticker === "XQQI");
   assert.equal(xqqi.currentPrice, 0);
   assert.equal(a.run('calculatePortfolio().positions.find(p => p.asset.ticker === "XQQI").shares'), 0);
-  assert.deepEqual(stored.assets.filter((row) => row.ticker !== "XQQI" && row.ticker !== "CHPY" && row.ticker !== "TDAQ").map((row) => row.ticker), ["QQQI", "SPYI", "QNDX", "SCHD"]);
+  assert.deepEqual(stored.assets.filter((row) => !["XQQI","CHPY","TDAQ","GPIQ","GPIX"].includes(row.ticker)).map((row) => row.ticker), ["QQQI", "SPYI", "QNDX", "SCHD"]);
   assert.equal(stored.assets.find((row) => row.ticker === "CHPY").currentPrice, 0);
   assert.equal(stored.assets.find((row) => row.ticker === "CHPY").frequency, "weekly");
   assert.equal(stored.assets.find((row) => row.ticker === "TDAQ").currentPrice, 0);
@@ -971,7 +971,7 @@ test("a missing session change stays blank and a real zero still renders", async
 
 test("XQQI quote refresh, distributions, tax edit and zero-share display", async () => {
   const saved = fixture();
-  saved.migrations = { schd: true };
+  saved.migrations = { schd: true, gpiq: true, gpix: true };
   const a = app(saved);
   const original = JSON.parse(JSON.stringify(saved.assets[0]));
   a.context.fetchAlphaQuote = async (symbol) => symbol === "XQQI"
@@ -1431,4 +1431,34 @@ test("SCHD upgrade does not duplicate or overwrite an existing customized ticker
   assert.equal(a.run('state.assets.find(asset => asset.id === "keep-schd").name'), "my custom SCHD");
   assert.equal(a.run('calculatePortfolio().positions.find(p => p.asset.id === "keep-schd").shares'), 8);
   assert.equal(a.run("state.migrations.schd"), true);
+});
+
+test("GPIQ and GPIX migrate once, preserve manual entries and leave the ledger intact", () => {
+  const saved = fixture();
+  delete saved.migrations.gpiq;
+  delete saved.migrations.gpix;
+  Object.assign(saved.assets[0], {ticker:" gpiq ", apiSymbol:"GPIQ"});
+  const before = structuredClone(saved.transactions);
+  const a = app(saved);
+  a.run("saveState()");
+  const stored = JSON.parse(a.storage.get("tangping-dividend.v1"));
+  assert.deepEqual(stored.transactions, before);
+  assert.equal(stored.assets.length, 2);
+  assert.equal(stored.assets[0].id, "a");
+  assert.equal(stored.assets[1].ticker, "GPIX");
+  assert.equal(stored.assets[1].frequency, "monthly");
+  assert.equal(stored.assets[1].currentPrice, 0);
+  assert.equal(a.run('calculatePortfolio().positions.find(p => p.asset.ticker === "GPIX").shares'), 0);
+  assert.equal(stored.migrations.gpiq, true);
+  assert.equal(stored.migrations.gpix, true);
+  assert.equal(JSON.parse(a.storage.get("tangping-dividend.backup-before-upgrade")).raw, JSON.stringify(saved));
+  stored.assets = stored.assets.filter(asset => asset.ticker !== "GPIX");
+  const restored = app(stored);
+  assert.equal(restored.run("state.assets.length"), 1);
+  assert.deepEqual(JSON.parse(restored.run("JSON.stringify(state.transactions)")), before);
+  const fresh = app();
+  for (const ticker of ["GPIQ","GPIX"]) {
+    assert.equal(fresh.run(`state.assets.filter(asset => asset.ticker === "${ticker}").length`), 1);
+    assert.equal(fresh.run(`calculatePortfolio().positions.find(p => p.asset.ticker === "${ticker}").shares`), 0);
+  }
 });

@@ -277,7 +277,7 @@ test("delayed publication retries only unresolved ETFs, with bounded delays and 
     }
     return base(url, opts);
   } });
-  assert.deepEqual(Object.fromEntries(calls), {QQQI:1,SPYI:3,QNDX:1,SCHD:1,XQQI:1,CHPY:1,TDAQ:1});
+  assert.deepEqual(Object.fromEntries(calls), {QQQI:1,SPYI:3,QNDX:1,SCHD:1,XQQI:1,CHPY:1,TDAQ:1,GPIQ:1,GPIX:1});
   assert.deepEqual(delays, [45000,90000]);
   assert.equal(snapshot.refresh.summary.status, "complete");
   assert.equal(snapshot.refresh.summary.valid, SYMBOLS.length);
@@ -288,7 +288,7 @@ test("delayed publication retries only unresolved ETFs, with bounded delays and 
 test("partial failure has an explicit summary and never rewrites the last valid price date", async () => {
   const previous = { symbols:{ SPYI:{price:{symbol:"SPYI",price:55,price_date:"2026-09-14",source:"test",fetched_at:"2026-09-14T22:00:00Z"}}}};
   const snapshot = await updateSnapshot({previous, now:NOW, apiKey:"test", fetcher:fetcher({alphaFails:["SPYI"],yahooFails:["SPYI"]})});
-  assert.deepEqual(snapshot.refresh.summary, {status:"partial",valid:6,total:7,stale_symbols:["SPYI"],updated:6,failed_symbols:["SPYI"]});
+  assert.deepEqual(snapshot.refresh.summary, {status:"partial",valid:SYMBOLS.length-1,total:SYMBOLS.length,stale_symbols:["SPYI"],updated:SYMBOLS.length-1,failed_symbols:["SPYI"]});
   assert.equal(snapshot.symbols.CHPY.price_status, "valid");
   assert.equal(snapshot.symbols.QQQI.price_status, "valid");
   assert.equal(snapshot.symbols.SPYI.price.price_date,"2026-09-14");
@@ -309,7 +309,7 @@ test("Alpha Vantage rate limits stop further paid calls and the daily budget per
   const next=await updateSnapshot({previous:snapshot,now:NOW+1000,apiKey:"SECRET",fetcher:limited});
   assert.equal(alphaCalls,0);
   assert.equal(next.refresh.alpha_vantage_usage.count,25);
-  assert.equal(next.refresh.summary.valid,7); // Yahoo remains independent.
+  assert.equal(next.refresh.summary.valid,SYMBOLS.length); // Yahoo remains independent.
 });
 
 test("Yahoo daily rows select the completed session and cannot promote a live intraday row", async () => {
@@ -349,7 +349,7 @@ test("retaining same-session prices cannot disguise a failed fetch as a successf
   assert.equal(snapshot.refresh.summary.status,"partial");
   assert.equal(snapshot.refresh.summary.updated,0);
   assert.equal(snapshot.refresh.summary.valid,5);
-  assert.equal(snapshot.refresh.summary.failed_symbols.length,7);
+  assert.equal(snapshot.refresh.summary.failed_symbols.length,SYMBOLS.length);
   assert.equal(snapshot.refresh.freshness, "stale");
   for (const symbol of ["QQQI", "SPYI", "QNDX", "SCHD", "XQQI"]) {
     assert.equal(snapshot.symbols[symbol].price_status, "valid");
@@ -516,10 +516,10 @@ test("a later run does not rewrite a snapshot whose market fields are unchanged"
   const dir = await mkdtemp(join(tmpdir(), "fresh-"));
   const output = join(dir, "market.json");
   const live = withXqqiHistory();
-  const first = await run({ output, now: NOW, apiKey: "test", priceAttempts: 1, waiter: async () => {}, fetcher: live });
+  const first = await run({ output, now: NOW, apiKey: "", priceAttempts: 1, waiter: async () => {}, fetcher: live });
   assert.equal(first.refresh.freshness, "current");
   const original = await readFile(output, "utf8");
-  const second = await run({ output, now: NOW + 3600000, apiKey: "test", priceAttempts: 1, waiter: async () => {}, fetcher: live });
+  const second = await run({ output, now: NOW + 3600000, apiKey: "", priceAttempts: 1, waiter: async () => {}, fetcher: live });
   assert.equal(snapshotIsPublishable(second), true);
   assert.equal(await readFile(output, "utf8"), original);
 });
@@ -1033,4 +1033,23 @@ test("a shorter TDAQ table cannot delete an older ex-date or turn a blank into z
   assert.equal(rows.find((row) => row.ex_date === "2026-10-20").payment_date, "2026-10-21");
   assert.equal(rows.some((row) => row.amount === 0 || row.ex_date === "2026-12-15"), false);
   assert.ok(rows.length >= 3);
+});
+
+test("Goldman Sachs ETFs use the ordinary ETF verified distribution and close path", async () => {
+  const snapshot = await updateSnapshot({now: NOW, apiKey: "", fetcher: fetcher({
+    yahooPrice: {GPIQ: 50, GPIX: 40},
+    nasdaqDividends: {
+      GPIQ: [{exOrEffDate:"09/01/2026",paymentDate:"09/08/2026",amount:"$0.50"},{exOrEffDate:"09/15/2025",paymentDate:"09/22/2025",amount:"$0.40"}],
+      GPIX: [{exOrEffDate:"09/01/2026",paymentDate:"09/08/2026",amount:"$0.40"},{exOrEffDate:"09/15/2025",paymentDate:"09/22/2025",amount:"$0.30"}],
+    },
+  })});
+  for (const [ticker, price, amount, expected] of [["GPIQ",50,.5,.018],["GPIX",40,.4,.0175]]) {
+    const row = snapshot.symbols[ticker];
+    assert.equal(row.price_status,"valid");
+    assert.equal(row.price.price,price);
+    assert.equal(row.dividends.data[0].amount,amount);
+    assert.equal(row.dividends.data[0].payment_date,"2026-09-08");
+    assert.equal(row.dividend_rate.kind,"ttm_distribution_yield");
+    assert.ok(Math.abs(row.dividend_rate.rate-expected)<1e-10);
+  }
 });

@@ -1,12 +1,12 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-23T02:52:04.182Z",
+  "generatedAt": "2026-12-23T05:57:34.145Z",
   "refresh": {
     "target_price_date": "2026-12-22",
-    "generated_at": "2026-12-23T02:52:04.182Z",
+    "generated_at": "2026-12-23T05:57:34.145Z",
     "alpha_vantage_usage": {
       "date": "2026-12-23",
-      "count": 2
+      "count": 4
     },
     "price_attempts": [
       {
@@ -45,14 +45,6 @@
         "symbol": "XQQI",
         "source": "Nasdaq",
         "round": 1,
-        "status": "error",
-        "price_date": "2026-12-21",
-        "error": "price_date_stale"
-      },
-      {
-        "symbol": "XQQI",
-        "source": "Nasdaq official",
-        "round": 1,
         "status": "success",
         "price_date": "2026-12-22",
         "price": 42.7
@@ -75,7 +67,7 @@
       },
       {
         "symbol": "GPIQ",
-        "source": "Yahoo Finance historical close (cross-checked with independent closing quote)",
+        "source": "Nasdaq",
         "round": 1,
         "status": "success",
         "price_date": "2026-12-22",
@@ -83,7 +75,7 @@
       },
       {
         "symbol": "GPIX",
-        "source": "Yahoo Finance historical close (cross-checked with independent closing quote)",
+        "source": "Nasdaq",
         "round": 1,
         "status": "success",
         "price_date": "2026-12-22",
@@ -104,7 +96,7 @@
     "rate": 6.7012,
     "fx_date": "2026-12-23",
     "source": "Frankfurter",
-    "fetched_at": "2026-12-23T02:52:04.182Z"
+    "fetched_at": "2026-12-23T05:57:34.145Z"
   },
   "symbols": {
     "QQQI": {
@@ -113,7 +105,7 @@
         "price": 49.76,
         "price_date": "2026-12-22",
         "source": "Nasdaq historical close",
-        "fetched_at": "2026-12-23T02:52:04.182Z",
+        "fetched_at": "2026-12-23T05:57:34.145Z",
         "change": -0.51,
         "change_percent": -0.010145
       },
@@ -334,7 +326,7 @@
         "data_date": "2026-11-30",
         "source": "NEOS official Distribution Rate",
         "kind": "distribution_rate",
-        "fetched_at": "2026-12-23T02:52:04.182Z"
+        "fetched_at": "2026-12-23T05:57:34.145Z"
       },
       "price_status": "valid",
       "expected_price_date": "2026-12-22"
@@ -345,7 +337,7 @@
         "price": 50.41,
         "price_date": "2026-12-22",
         "source": "Nasdaq historical close",
-        "fetched_at": "2026-12-23T02:52:04.182Z",
+        "fetched_at": "2026-12-23T05:57:34.145Z",
         "change": -0.14,
         "change_percent": -0.00277
       },
@@ -746,7 +738,7 @@
         "data_date": "2026-11-30",
         "source": "NEOS official Distribution Rate",
         "kind": "distribution_rate",
-        "fetched_at": "2026-12-23T02:52:04.182Z"
+        "fetched_at": "2026-12-23T05:57:34.145Z"
       },
       "price_status": "valid",
       "expected_price_date": "2026-12-22"
@@ -757,7 +749,7 @@
         "price": 22.67,
         "price_date": "2026-12-22",
         "source": "Nasdaq historical close",
-        "fetched_at": "2026-12-23T02:52:04.182Z",
+        "fetched_at": "2026-12-23T05:57:34.145Z",
         "change": -0.3,
         "change_percent": -0.013061
       },
@@ -820,7 +812,7 @@
         "kind": "30_day_sec_yield",
         "yield_type": "30 Day SEC Yield",
         "coverage": "complete",
-        "fetched_at": "2026-12-23T02:52:04.182Z",
+        "fetched_at": "2026-12-23T05:57:34.145Z",
         "status": "valid"
       },
       "price_status": "valid",
@@ -832,7 +824,7 @@
         "price": 34.34,
         "price_date": "2026-12-22",
         "source": "Nasdaq historical close",
-        "fetched_at": "2026-12-23T02:52:04.182Z",
+        "fetched_at": "2026-12-23T05:57:34.145Z",
         "change": 0.15,
         "change_percent": 0.004387
       },
@@ -1209,7 +1201,7 @@
         "kind": "ttm_distribution_yield",
         "yield_type": "TTM Distribution Yield",
         "coverage": "complete",
-        "fetched_at": "2026-12-23T02:52:04.182Z",
+        "fetched_at": "2026-12-23T05:57:34.145Z",
         "status": "valid"
       },
       "price_status": "valid",
@@ -1220,8 +1212,8 @@
         "symbol": "XQQI",
         "price": 42.7,
         "price_date": "2026-12-22",
-        "source": "Nasdaq official close",
-        "fetched_at": "2026-12-23T02:52:04.182Z",
+        "source": "Nasdaq historical close",
+        "fetched_at": "2026-12-23T05:57:34.145Z",
         "change": -0.621,
         "change_percent": -0.014335
       },
@@ -1253,10 +1245,6 @@
         {
           "date": "2026-12-14",
           "close": 38.94
-        },
-        {
-          "date": "2026-12-11",
-          "close": 39.675
         }
       ],
       "dividends": {
@@ -1348,7 +1336,7 @@
         "data_date": "2026-11-30",
         "source": "NEOS official Distribution Rate",
         "kind": "distribution_rate",
-        "fetched_at": "2026-12-23T02:52:04.182Z"
+        "fetched_at": "2026-12-23T05:57:34.145Z"
       },
       "price_status": "valid",
       "expected_price_date": "2026-12-22"
@@ -1359,7 +1347,7 @@
         "price": 48.92,
         "price_date": "2026-12-22",
         "source": "Nasdaq historical close",
-        "fetched_at": "2026-12-23T02:52:04.182Z",
+        "fetched_at": "2026-12-23T05:57:34.145Z",
         "change": -1.95,
         "change_percent": -0.038333
       },
@@ -2028,7 +2016,7 @@
         "method": "trailing_365_day_sum",
         "sample_count": 52,
         "sample_span_days": 357,
-        "fetched_at": "2026-12-23T02:52:04.182Z",
+        "fetched_at": "2026-12-23T05:57:34.145Z",
         "status": "valid",
         "official_distribution_rate": {
           "rate": 0.4036,
@@ -2055,7 +2043,7 @@
         "price": 23.83,
         "price_date": "2026-12-22",
         "source": "Nasdaq historical close",
-        "fetched_at": "2026-12-23T02:52:04.182Z",
+        "fetched_at": "2026-12-23T05:57:34.145Z",
         "change": -0.22,
         "change_percent": -0.009148
       },
@@ -2206,7 +2194,7 @@
         "data_date": "2026-12-15",
         "source": "TappAlpha official Distribution Rate",
         "kind": "distribution_rate",
-        "fetched_at": "2026-12-23T02:52:04.182Z"
+        "fetched_at": "2026-12-23T05:57:34.145Z"
       },
       "identity": {
         "name": "TappAlpha Innovation 100 Growth & Daily Income ETF",
@@ -2226,8 +2214,8 @@
         "symbol": "GPIQ",
         "price": 52.05,
         "price_date": "2026-12-22",
-        "source": "Yahoo Finance historical close (cross-checked with independent closing quote)",
-        "fetched_at": "2026-12-23T02:30:54.129Z",
+        "source": "Nasdaq historical close",
+        "fetched_at": "2026-12-23T05:57:34.145Z",
         "change": -0.57,
         "change_percent": -0.010832
       },
@@ -2239,156 +2227,281 @@
         {
           "date": "2026-12-21",
           "close": 52.62
+        },
+        {
+          "date": "2026-12-18",
+          "close": 52.5
+        },
+        {
+          "date": "2026-12-17",
+          "close": 51.81
+        },
+        {
+          "date": "2026-12-16",
+          "close": 49.86
+        },
+        {
+          "date": "2026-12-15",
+          "close": 48.96
+        },
+        {
+          "date": "2026-12-14",
+          "close": 49.34
         }
       ],
-      "price_status": "valid",
-      "expected_price_date": "2026-12-22",
       "dividends": {
         "data": [
           {
             "ex_date": "2026-12-01",
             "amount": 0.45089,
             "payment_date": "2026-12-07",
-            "record_date": "2026-12-01"
+            "record_date": "2026-12-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-11-02",
             "amount": 0.47145,
             "payment_date": "2026-11-06",
-            "record_date": "2026-11-02"
+            "record_date": "2026-11-02",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-10-01",
             "amount": 0.50881,
             "payment_date": "2026-10-07",
-            "record_date": "2026-10-01"
+            "record_date": "2026-10-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-09-01",
             "amount": 0.49683,
             "payment_date": "2026-09-08",
-            "record_date": "2026-09-01"
+            "record_date": "2026-09-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-08-03",
             "amount": 0.48615,
             "payment_date": "2026-08-07",
-            "record_date": "2026-08-03"
+            "record_date": "2026-08-03",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-07-01",
             "amount": 0.51905,
             "payment_date": "2026-07-08",
-            "record_date": "2026-07-01"
+            "record_date": "2026-07-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-06-01",
             "amount": 0.51923,
             "payment_date": "2026-06-05",
-            "record_date": "2026-06-01"
+            "record_date": "2026-06-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-05-01",
             "amount": 0.48326,
             "payment_date": "2026-05-07",
-            "record_date": "2026-05-01"
+            "record_date": "2026-05-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-04-01",
             "amount": 0.4319,
             "payment_date": "2026-04-08",
-            "record_date": "2026-04-01"
+            "record_date": "2026-04-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-03-02",
             "amount": 0.45273,
             "payment_date": "2026-03-06",
-            "record_date": "2026-03-02"
+            "record_date": "2026-03-02",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-02-02",
             "amount": 0.4655,
             "payment_date": "2026-02-06",
-            "record_date": "2026-02-02"
+            "record_date": "2026-02-02",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-01-02",
             "amount": 0.46331,
             "payment_date": "2026-01-08",
-            "record_date": "2026-01-02"
+            "record_date": "2026-01-02",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2025-12-01",
             "amount": 0.46515,
             "payment_date": "2025-12-05",
-            "record_date": "2025-12-01"
+            "record_date": "2025-12-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2025-11-03",
             "amount": 0.47373,
             "payment_date": "2025-11-07",
-            "record_date": "2025-11-03"
+            "record_date": "2025-11-03",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2025-10-01",
             "amount": 0.45789,
             "payment_date": "2025-10-07",
-            "record_date": "2025-10-01"
+            "record_date": "2025-10-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2025-09-02",
             "amount": 0.44301,
             "payment_date": "2025-09-08",
-            "record_date": "2025-09-02"
+            "record_date": "2025-09-02",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2025-08-01",
             "amount": 0.44214,
             "payment_date": "2025-08-07",
-            "record_date": "2025-08-01"
+            "record_date": "2025-08-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2025-07-01",
             "amount": 0.43453,
             "payment_date": "2025-07-08",
-            "record_date": "2025-07-01"
+            "record_date": "2025-07-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2025-06-02",
             "amount": 0.41458,
             "payment_date": "2025-06-06",
-            "record_date": "2025-06-02"
+            "record_date": "2025-06-02",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2025-05-01",
             "amount": 0.38833,
             "payment_date": "2025-05-07",
-            "record_date": "2025-05-01"
+            "record_date": "2025-05-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
+          },
+          {
+            "ex_date": "2025-04-01",
+            "amount": 0.38561,
+            "payment_date": "2025-04-07"
+          },
+          {
+            "ex_date": "2025-03-03",
+            "amount": 0.41484,
+            "payment_date": "2025-03-07"
+          },
+          {
+            "ex_date": "2025-02-03",
+            "amount": 0.43768,
+            "payment_date": "2025-02-07"
+          },
+          {
+            "ex_date": "2025-01-03",
+            "amount": 0.42851,
+            "payment_date": "2025-01-10"
+          },
+          {
+            "ex_date": "2024-12-03",
+            "amount": 0.43082,
+            "payment_date": "2024-12-09"
+          },
+          {
+            "ex_date": "2024-11-04",
+            "amount": 0.41367,
+            "payment_date": "2024-11-08"
+          },
+          {
+            "ex_date": "2024-10-02",
+            "amount": 0.41847,
+            "payment_date": "2024-10-08"
+          },
+          {
+            "ex_date": "2024-09-04",
+            "amount": 0.41145,
+            "payment_date": "2024-09-10"
+          },
+          {
+            "ex_date": "2024-08-02",
+            "amount": 0.40964,
+            "payment_date": "2024-08-08"
+          },
+          {
+            "ex_date": "2024-07-02",
+            "amount": 0.41966,
+            "payment_date": "2024-07-09"
+          },
+          {
+            "ex_date": "2024-06-04",
+            "amount": 0.40589,
+            "payment_date": "2024-06-10"
+          },
+          {
+            "ex_date": "2024-05-02",
+            "amount": 0.38823,
+            "payment_date": "2024-05-08"
+          },
+          {
+            "ex_date": "2024-04-02",
+            "amount": 0.40701,
+            "payment_date": "2024-04-08"
+          },
+          {
+            "ex_date": "2024-03-04",
+            "amount": 0.40447,
+            "payment_date": "2024-03-08"
+          },
+          {
+            "ex_date": "2024-02-02",
+            "amount": 0.39086,
+            "payment_date": "2024-02-08"
+          },
+          {
+            "ex_date": "2023-12-28",
+            "amount": 0.38736,
+            "payment_date": "2024-01-04"
+          },
+          {
+            "ex_date": "2023-12-04",
+            "amount": 0.37548,
+            "payment_date": "2023-12-08"
           }
         ],
-        "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)",
-        "fetched_at": "2026-12-23T02:30:54.129Z",
+        "source": "Nasdaq official dividends",
+        "fetched_at": "2026-12-23T05:57:34.145Z",
         "status": "valid"
       },
       "dividend_rate": {
         "rate": 0.1104536023054755,
         "annual_per_share": 5.74911,
         "data_date": "2026-12-01",
-        "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)",
+        "source": "Nasdaq official dividends",
         "kind": "ttm_distribution_yield",
         "yield_type": "TTM Distribution Yield",
         "coverage": "complete",
-        "fetched_at": "2026-12-23T02:30:54.129Z",
+        "fetched_at": "2026-12-23T05:57:34.145Z",
         "status": "valid"
-      }
+      },
+      "price_status": "valid",
+      "expected_price_date": "2026-12-22"
     },
     "GPIX": {
       "price": {
         "symbol": "GPIX",
         "price": 52.88,
         "price_date": "2026-12-22",
-        "source": "Yahoo Finance historical close (cross-checked with independent closing quote)",
-        "fetched_at": "2026-12-23T02:30:54.129Z",
+        "source": "Nasdaq historical close",
+        "fetched_at": "2026-12-23T05:57:34.145Z",
         "change": -0.19,
         "change_percent": -0.00358
       },
@@ -2400,148 +2513,273 @@
         {
           "date": "2026-12-21",
           "close": 53.07
+        },
+        {
+          "date": "2026-12-18",
+          "close": 52.77
+        },
+        {
+          "date": "2026-12-17",
+          "close": 52.11
+        },
+        {
+          "date": "2026-12-16",
+          "close": 50.53
+        },
+        {
+          "date": "2026-12-15",
+          "close": 50
+        },
+        {
+          "date": "2026-12-14",
+          "close": 50.62
         }
       ],
-      "price_status": "valid",
-      "expected_price_date": "2026-12-22",
       "dividends": {
         "data": [
           {
             "ex_date": "2026-12-01",
             "amount": 0.37705,
             "payment_date": "2026-12-07",
-            "record_date": "2026-12-01"
+            "record_date": "2026-12-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-11-02",
             "amount": 0.38852,
             "payment_date": "2026-11-06",
-            "record_date": "2026-11-02"
+            "record_date": "2026-11-02",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-10-01",
             "amount": 0.39702,
             "payment_date": "2026-10-07",
-            "record_date": "2026-10-01"
+            "record_date": "2026-10-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-09-01",
             "amount": 0.39738,
             "payment_date": "2026-09-08",
-            "record_date": "2026-09-01"
+            "record_date": "2026-09-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-08-03",
             "amount": 0.39164,
             "payment_date": "2026-08-07",
-            "record_date": "2026-08-03"
+            "record_date": "2026-08-03",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-07-01",
             "amount": 0.39369,
             "payment_date": "2026-07-08",
-            "record_date": "2026-07-01"
+            "record_date": "2026-07-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-06-01",
             "amount": 0.39688,
             "payment_date": "2026-06-05",
-            "record_date": "2026-06-01"
+            "record_date": "2026-06-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-05-01",
             "amount": 0.38314,
             "payment_date": "2026-05-07",
-            "record_date": "2026-05-01"
+            "record_date": "2026-05-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-04-01",
             "amount": 0.35339,
             "payment_date": "2026-04-08",
-            "record_date": "2026-04-01"
+            "record_date": "2026-04-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-03-02",
             "amount": 0.3718,
             "payment_date": "2026-03-06",
-            "record_date": "2026-03-02"
+            "record_date": "2026-03-02",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-02-02",
             "amount": 0.37627,
             "payment_date": "2026-02-06",
-            "record_date": "2026-02-02"
+            "record_date": "2026-02-02",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2026-01-02",
             "amount": 0.37549,
             "payment_date": "2026-01-08",
-            "record_date": "2026-01-02"
+            "record_date": "2026-01-02",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2025-12-01",
             "amount": 0.37414,
             "payment_date": "2025-12-05",
-            "record_date": "2025-12-01"
+            "record_date": "2025-12-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2025-11-03",
             "amount": 0.37563,
             "payment_date": "2025-11-07",
-            "record_date": "2025-11-03"
+            "record_date": "2025-11-03",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2025-10-01",
             "amount": 0.36904,
             "payment_date": "2025-10-07",
-            "record_date": "2025-10-01"
+            "record_date": "2025-10-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2025-09-02",
             "amount": 0.36153,
             "payment_date": "2025-09-08",
-            "record_date": "2025-09-02"
+            "record_date": "2025-09-02",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2025-08-01",
             "amount": 0.3582,
             "payment_date": "2025-08-07",
-            "record_date": "2025-08-01"
+            "record_date": "2025-08-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2025-07-01",
             "amount": 0.35162,
             "payment_date": "2025-07-08",
-            "record_date": "2025-07-01"
+            "record_date": "2025-07-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2025-06-02",
             "amount": 0.3388,
             "payment_date": "2025-06-06",
-            "record_date": "2025-06-02"
+            "record_date": "2025-06-02",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
           },
           {
             "ex_date": "2025-05-01",
             "amount": 0.32286,
             "payment_date": "2025-05-07",
-            "record_date": "2025-05-01"
+            "record_date": "2025-05-01",
+            "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)"
+          },
+          {
+            "ex_date": "2025-04-01",
+            "amount": 0.32675,
+            "payment_date": "2025-04-07"
+          },
+          {
+            "ex_date": "2025-03-03",
+            "amount": 0.34439,
+            "payment_date": "2025-03-07"
+          },
+          {
+            "ex_date": "2025-02-03",
+            "amount": 0.3575,
+            "payment_date": "2025-02-07"
+          },
+          {
+            "ex_date": "2025-01-03",
+            "amount": 0.34964,
+            "payment_date": "2025-01-10"
+          },
+          {
+            "ex_date": "2024-12-03",
+            "amount": 0.35807,
+            "payment_date": "2024-12-09"
+          },
+          {
+            "ex_date": "2024-11-04",
+            "amount": 0.34272,
+            "payment_date": "2024-11-08"
+          },
+          {
+            "ex_date": "2024-10-02",
+            "amount": 0.34723,
+            "payment_date": "2024-10-08"
+          },
+          {
+            "ex_date": "2024-09-04",
+            "amount": 0.34221,
+            "payment_date": "2024-09-10"
+          },
+          {
+            "ex_date": "2024-08-02",
+            "amount": 0.33764,
+            "payment_date": "2024-08-08"
+          },
+          {
+            "ex_date": "2024-07-02",
+            "amount": 0.33581,
+            "payment_date": "2024-07-09"
+          },
+          {
+            "ex_date": "2024-06-04",
+            "amount": 0.3293,
+            "payment_date": "2024-06-10"
+          },
+          {
+            "ex_date": "2024-05-02",
+            "amount": 0.31828,
+            "payment_date": "2024-05-08"
+          },
+          {
+            "ex_date": "2024-04-02",
+            "amount": 0.33264,
+            "payment_date": "2024-04-08"
+          },
+          {
+            "ex_date": "2024-03-04",
+            "amount": 0.32657,
+            "payment_date": "2024-03-08"
+          },
+          {
+            "ex_date": "2024-02-02",
+            "amount": 0.31584,
+            "payment_date": "2024-02-08"
+          },
+          {
+            "ex_date": "2023-12-28",
+            "amount": 0.31301,
+            "payment_date": "2024-01-04"
+          },
+          {
+            "ex_date": "2023-12-04",
+            "amount": 0.30308,
+            "payment_date": "2023-12-08"
           }
         ],
-        "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)",
-        "fetched_at": "2026-12-23T02:30:54.129Z",
+        "source": "Nasdaq official dividends",
+        "fetched_at": "2026-12-23T05:57:34.145Z",
         "status": "valid"
       },
       "dividend_rate": {
         "rate": 0.0870323373676248,
         "annual_per_share": 4.60227,
         "data_date": "2026-12-01",
-        "source": "Stock Analysis dividend history (initial seed; Dec 2026 amount cross-checked with Goldman Sachs 19a-1)",
+        "source": "Nasdaq official dividends",
         "kind": "ttm_distribution_yield",
         "yield_type": "TTM Distribution Yield",
         "coverage": "complete",
-        "fetched_at": "2026-12-23T02:30:54.129Z",
+        "fetched_at": "2026-12-23T05:57:34.145Z",
         "status": "valid"
-      }
+      },
+      "price_status": "valid",
+      "expected_price_date": "2026-12-22"
     }
   }
 }

@@ -7,7 +7,7 @@
 - 启动、回到前台、恢复联网时自动读取最近快照；失败保留旧值与原获取时间
 - 股息到账由用户确认
 - 标的编辑中可填写“手动股息率”；留空则使用动态数据
-- 首页区分预计月均和实际到账；2026 年图表自动推算未来派息月份，不把预测写进真实账本
+- 首页区分预计月均和实际到账；年度图表默认跟随设备本地年份，跨年自动更新，支持切换历史年度；仅为当前及未来月份推算派息，不把预测写进真实账本
 - 四个 tab 均为独立的 100dvh App 页面；持仓列表和日历事件区按需在页面内部滚动
 - 可在设置中自定义五个自由里程碑，始终按人民币月均收入判断
 - 投资组合卡片支持备份后级联删除标的及相关记录
@@ -71,7 +71,7 @@ GitHub 可以延迟或直接不创建 schedule 运行。没被创建的事件在
 
 打开页面会注册模块化 Service Worker（`updateViaCache: "none"`）并调用 `registration.update()`。新版本 `skipWaiting` 后接管页面，并只删除名称以 `tangping-dividend-` 开头、且不是当前版本的 Cache Storage。行情快照缓存 `tangping-market-snapshots-v2` 会留下，供离线回退。持仓、交易、设置和删除前备份在这台设备的 `localStorage`（`tangping-dividend.v1`、`tangping-dividend.backup-before-delete`）。升级前若需要补目录，会先把当时的原始字符串写入 `tangping-dividend.backup-before-upgrade`，已有副本不会被后一次打开覆盖。这不是 GitHub 上的云端备份，也恢复不了另一台手机里的数据。应用版本没有写进存储键，避免一次发布把旧账本留在浏览器里却不再打开。
 
-已发布过的应用壳缓存名包括 `tangping-dividend-v1`（仓库初次提交）、`tangping-dividend-v7.1`、`tangping-dividend-v7.3`、`tangping-dividend-v7.7.4` 和升级前的 `tangping-dividend-v8.2`。当前名是 `tangping-dividend-v7.7.10`。`tangping-dividend-v7.3.0` 和 `v7.3` 不是同一个缓存。`npm test` 会模拟这些旧缓存加上旧账本，跑当前 worker 的 `activate`，并确认交易、设置、删除前备份和升级前副本键还在。GitHub Actions 工作流 **Test** 在 pull request 上运行同一套 `npm test`。
+已发布过的应用壳缓存名包括 `tangping-dividend-v1`（仓库初次提交）、`tangping-dividend-v7.1`、`tangping-dividend-v7.3`、`tangping-dividend-v7.7.4` 和升级前的 `tangping-dividend-v8.2`。当前名是 `tangping-dividend-v7.7.11`。`tangping-dividend-v7.3.0` 和 `v7.3` 不是同一个缓存。`npm test` 会模拟这些旧缓存加上旧账本，跑当前 worker 的 `activate`，并确认交易、设置、删除前备份和升级前副本键还在。GitHub Actions 工作流 **Test** 在 pull request 上运行同一套 `npm test`。
 
 ### Safari 与 iOS（没有在 iPhone 上验证）
 

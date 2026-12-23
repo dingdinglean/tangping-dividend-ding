@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { latestCompletedUsTradingSession, sessionDateFromTimestamp, watchPlan } from "../market-calendar.js";
 
-export const SYMBOLS = ["QQQI", "SPYI", "QNDX", "SCHD", "XQQI", "CHPY", "TDAQ"];
+export const SYMBOLS = ["QQQI", "SPYI", "QNDX", "SCHD", "XQQI", "CHPY", "TDAQ", "GPIQ", "GPIX"];
 const ALPHA = "https://www.alphavantage.co/query";
 const YAHOO = "https://query1.finance.yahoo.com/v8/finance/chart/";
 const NASDAQ = "https://api.nasdaq.com/api/quote/";

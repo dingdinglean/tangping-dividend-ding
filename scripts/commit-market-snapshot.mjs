@@ -30,7 +30,7 @@ export function commitMarketSnapshot({ cwd = process.cwd(), branch = process.env
   const pulled = git(["pull", "--rebase", "origin", branch], cwd);
   if (pulled.status !== 0) throw new Error((pulled.stderr || pulled.stdout || "git pull --rebase failed").trim());
   const pushed = git(["push", "origin", `HEAD:${branch}`], cwd);
-  if (pushed.status !== 0) throw new Error((pushed.stderr || pushed.stdout || "git push failed").trim());
+  if (pushed.status !== 0) throw new Error(`git push failed: ${(pushed.stderr || pushed.stdout || "unknown error").trim()}`);
   console.log(committed.stdout.trim());
   return { committed: true, pushed: true, message };
 }

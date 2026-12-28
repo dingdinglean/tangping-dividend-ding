@@ -1,17 +1,19 @@
-import { configureMarketEndpoint, refreshSnapshot, fetchUsdCnyRate, fetchAlphaQuote, fetchAlphaDividends, fetchAlphaMonthlyAdjustedDividends, fetchAlphaOverviewDividend, wait } from "./market-data.js?v=7.7.12";
-import { latestCompletedUsTradingSession } from "./market-calendar.js?v=7.7.12";
-import { APP_VERSION } from "./pwa-release.js?v=7.7.12";
+import { configureMarketEndpoint, refreshSnapshot, fetchUsdCnyRate, fetchAlphaQuote, fetchAlphaDividends, fetchAlphaMonthlyAdjustedDividends, fetchAlphaOverviewDividend, wait } from "./market-data.js?v=7.7.13";
+import { latestCompletedUsTradingSession } from "./market-calendar.js?v=7.7.13";
+import { APP_VERSION } from "./pwa-release.js?v=7.7.13";
 
 const STORAGE_KEY = "tangping-dividend.v1";
 const DELETE_BACKUP_KEY = "tangping-dividend.backup-before-delete";
 const UPGRADE_BACKUP_KEY = "tangping-dividend.backup-before-upgrade";
+const LOCAL_BACKUP_SLOTS_KEY = "tangping-dividend.local-backup-slots";
+const LOCAL_BACKUP_SLOT_LIMIT = 3;
+const BACKUP_REMINDER_DAYS = 30;
 const INCOME_CHART_PLOT_HEIGHT = 80;
 const FX_REFRESH_MS = 12 * 60 * 60 * 1000;
 const MARKET_REFRESH_MS = 18 * 60 * 60 * 1000;
 const DIVIDEND_REFRESH_MS = 24 * 60 * 60 * 1000;
 const RETRY_MS = 30 * 60 * 1000;
 const SNAPSHOT_POLL_MS = 60 * 1000;
-const AUTO_DIVIDEND_LOOKBACK_DAYS = 120;
 const DEFAULT_DIVIDEND_TAX_PERCENT = 10;
 const THEME_VALUES = ["system", "light", "dark"];
 const THEME_LABELS = { system: "跟随系统", light: "浅色", dark: "深色" };
@@ -59,6 +61,12 @@ const defaultState = {
   ],
   migrations: { xqqi: true, chpy: true, tdaq: true, schd: true, gpiq: true, gpix: true },
   transactions: [],
+  // Manual deletions of auto-booked dividends: sync must never resurrect
+  // these sourceDividendKeys. Travels with backup export/import.
+  deletedDividendTombstones: [],
+  // Dividends whose ex-date holding cannot be determined from the ledger;
+  // queued for manual confirmation instead of booking an estimate.
+  dividendReviews: [],
 };
 
 let stateNeedsMigration = false;
@@ -117,6 +125,44 @@ function hasUpgradeBackup() {
   }
 }
 
+function normalizeDividendTombstones(saved) {
+  if (!Array.isArray(saved)) return [];
+  const byKey = new Map();
+  for (const item of saved) {
+    const key = String(item?.sourceDividendKey || "").trim();
+    if (!key) continue;
+    byKey.set(key, {
+      sourceDividendKey: key,
+      deletedAt: String(item.deletedAt || ""),
+      assetId: item.assetId || null,
+      ticker: item.ticker || null,
+      exDate: item.exDate || null,
+    });
+  }
+  return [...byKey.values()];
+}
+
+function normalizeDividendReviews(saved) {
+  if (!Array.isArray(saved)) return [];
+  const byKey = new Map();
+  for (const item of saved) {
+    const key = String(item?.sourceDividendKey || "").trim();
+    if (!key) continue;
+    byKey.set(key, {
+      sourceDividendKey: key,
+      assetId: item.assetId || null,
+      ticker: item.ticker || null,
+      exDate: item.exDate || null,
+      paymentDate: item.paymentDate || null,
+      amount: number(item.amount),
+      reason: String(item.reason || "unknown_historical_holding"),
+      firstSeenAt: String(item.firstSeenAt || ""),
+      lastSeenAt: String(item.lastSeenAt || ""),
+    });
+  }
+  return [...byKey.values()];
+}
+
 function renderAfterSync() {
   if (modal || currentTab === "settings") return;
   render();
@@ -132,6 +178,8 @@ function loadState() {
     stateNeedsMigration = saved.settings?.marketDataMode !== "snapshot" || saved.settings?.autoRefresh !== true || !Array.isArray(saved.settings?.freedomMilestones) || saved.settings.freedomMilestones.length !== defaultMilestones.length;
     const merged = { ...structuredClone(defaultState), ...saved, settings: { ...defaultState.settings, ...saved.settings } };
     merged.transactions = Array.isArray(saved.transactions) ? saved.transactions : [];
+    merged.deletedDividendTombstones = normalizeDividendTombstones(saved.deletedDividendTombstones);
+    merged.dividendReviews = normalizeDividendReviews(saved.dividendReviews);
     merged.settings.freedomMilestones = normalizeMilestones(saved.settings?.freedomMilestones);
     // V7.3 keeps automatic public snapshots as the only in-app data mode.
     // Old advanced values stay stored for backwards-compatible exports, but are never sent.
@@ -460,6 +508,8 @@ function confirmDividendRecord(tx, data) {
     ...amounts,
     isEstimatedNet: false,
     confirmedAt: new Date().toISOString(),
+    manualConfirmed: true,
+    manuallyEditedAt: new Date().toISOString(),
     note: String(data.note || "").trim(),
   });
   return tx;
@@ -678,6 +728,15 @@ function getNextDeclaredDividend(asset) {
     .sort((a, b) => (a.paymentDate || a.exDate).localeCompare(b.paymentDate || b.exDate))[0] || null;
 }
 
+function isAmbiguousDividendGroup(rows) {
+  const candidates = (rows || []).filter((row) => number(row.amount) > 0);
+  if (candidates.some((row) => row.ambiguousAmount || row.canAutoCreate === false)) return true;
+  const distinct = [...new Map(candidates.map((row) => [`${row.amount}:${row.paymentDate || ""}`, row])).values()];
+  if (distinct.length <= 1) return false;
+  return !distinct.every((row) => row.multiPayment && row.paymentDate)
+    || new Set(distinct.map((row) => row.paymentDate)).size !== distinct.length;
+}
+
 function mergeSnapshotDividendHistory(existingRows, incomingRows) {
   const byEx = new Map();
   for (const row of existingRows || []) {
@@ -686,30 +745,35 @@ function mergeSnapshotDividendHistory(existingRows, incomingRows) {
     list.push({ ...row });
     byEx.set(row.exDate, list);
   }
+  const incomingByEx = new Map();
   for (const row of incomingRows || []) {
     if (!row?.exDate) continue;
     const text = row.amount === null || row.amount === undefined ? "" : String(row.amount).trim();
-    const amountKnown = text !== "" && Number.isFinite(Number(text)) && Number(text) >= 0;
-    const prior = byEx.get(row.exDate) || [];
-    if (!amountKnown) continue;
-    const amount = Number(text);
-    if (!prior.length) {
-      byEx.set(row.exDate, [{ ...row, amount }]);
+    if (!text || !Number.isFinite(Number(text)) || Number(text) < 0) continue;
+    const list = incomingByEx.get(row.exDate) || [];
+    list.push({ ...row, amount: Number(text) });
+    incomingByEx.set(row.exDate, list);
+  }
+  for (const [exDate, rows] of incomingByEx) {
+    const prior = byEx.get(exDate) || [];
+    if (isAmbiguousDividendGroup(rows)) {
+      // Preserve a visible warning, even if older cached rows were unflagged.
+      const exemplar = prior[0] || rows[0];
+      byEx.set(exDate, [{ ...exemplar, ambiguousAmount: true, canAutoCreate: false }]);
       continue;
     }
-    const match = prior.find((item) => Number(item.amount) === amount);
-    if (match) {
-      const canAutoCreate = match.canAutoCreate;
-      Object.assign(match, row, { amount });
-      if (canAutoCreate === false) match.canAutoCreate = false;
-    } else if (prior.length === 1) {
-      const canAutoCreate = prior[0].canAutoCreate;
-      Object.assign(prior[0], row, { amount });
-      if (canAutoCreate === false) prior[0].canAutoCreate = false;
-    } else {
-      prior.push({ ...row, amount });
-    }
-    byEx.set(row.exDate, prior);
+    const clean = rows.map((row) => {
+      const match = prior.find((item) => Number(item.amount) === row.amount && (!row.multiPayment || item.paymentDate === row.paymentDate));
+      const merged = { ...match, ...row };
+      delete merged.ambiguousAmount;
+      delete merged.ambiguousAmounts;
+      if (row.canAutoCreate !== false) delete merged.canAutoCreate;
+      if (!row.multiPayment) delete merged.multiPayment;
+      return merged;
+    });
+    // The published snapshot already merges its source history. Replace just
+    // this ex-date group so obsolete, pre-upgrade variants cannot coexist.
+    byEx.set(exDate, clean);
   }
   return [...byEx.values()].flat().sort((a, b) => String(b.exDate || "").localeCompare(String(a.exDate || "")) || Number(b.amount) - Number(a.amount));
 }
@@ -745,57 +809,210 @@ function getAsset(assetId) {
   return state.assets.find((asset) => asset.id === assetId);
 }
 
-function getSharesBeforeExDate(assetId, exDate) {
-  if (!exDate) return 0;
+// Determine the holding on the ex date from the trade ledger only.
+// known=false means the ledger cannot prove the historical holding
+// (no trades before the ex date while later trades exist, sells exceed
+// recorded buys, or malformed trade rows): callers must not fall back
+// to the current holding to estimate a backfilled dividend.
+function assessSharesBeforeExDate(assetId, exDate) {
+  if (!exDate) return { shares: 0, known: false, reason: "missing_ex_date" };
+  const trades = state.transactions.filter((tx) => tx.assetId === assetId && ["buy", "sell"].includes(tx.type));
+  if (!trades.length) return { shares: 0, known: true, reason: "no_trades_recorded" };
+  const malformed = trades.some((tx) => !/^\d{4}-\d{2}-\d{2}$/.test(String(tx.date || "")) || !Number.isFinite(Number(tx.shares)) || Number(tx.shares) < 0);
+  if (malformed) return { shares: 0, known: false, reason: "malformed_trade_ledger" };
+  const before = trades
+    .filter((tx) => tx.date < exDate)
+    .sort((a, b) => a.date.localeCompare(b.date) || String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+  if (!before.length) return { shares: 0, known: false, reason: "ex_date_before_first_trade" };
   let shares = 0;
-  [...state.transactions]
-    .filter((tx) => tx.assetId === assetId && ["buy", "sell"].includes(tx.type) && tx.date && tx.date < exDate)
-    .sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || "").localeCompare(b.createdAt || ""))
-    .forEach((tx) => {
-      if (tx.type === "buy") shares += number(tx.shares);
-      if (tx.type === "sell") shares -= Math.min(number(tx.shares), Math.max(0, shares));
-    });
-  return Math.max(0, shares);
+  for (const tx of before) {
+    if (tx.type === "buy") shares += number(tx.shares);
+    else {
+      if (number(tx.shares) > shares + 1e-8) return { shares: 0, known: false, reason: "sell_exceeds_recorded_buys" };
+      shares -= number(tx.shares);
+    }
+  }
+  return { shares: Math.max(0, shares), known: true, reason: "ledger" };
+}
+
+function getSharesBeforeExDate(assetId, exDate) {
+  const assessed = assessSharesBeforeExDate(assetId, exDate);
+  return assessed.known ? assessed.shares : 0;
+}
+
+function dividendTombstoneKeys() {
+  return new Set((state.deletedDividendTombstones || []).map((item) => item.sourceDividendKey));
+}
+
+function isDividendTombstoned(rowKey, baseKey) {
+  const keys = dividendTombstoneKeys();
+  // Deleting the legacy (single-payment) record blocks every variant of
+  // that ex date; deleting one multi-payment variant blocks only itself.
+  return keys.has(rowKey) || keys.has(baseKey);
+}
+
+function addDividendTombstone(sourceDividendKey, tx = {}) {
+  const key = String(sourceDividendKey || "").trim();
+  if (!key) return false;
+  state.deletedDividendTombstones = normalizeDividendTombstones(state.deletedDividendTombstones);
+  if (state.deletedDividendTombstones.some((item) => item.sourceDividendKey === key)) return false;
+  const asset = getAsset(tx.assetId);
+  state.deletedDividendTombstones.push({
+    sourceDividendKey: key,
+    deletedAt: new Date().toISOString(),
+    assetId: tx.assetId || null,
+    ticker: asset?.ticker || tx.ticker || null,
+    exDate: tx.exDate || null,
+  });
+  state.dividendReviews = (state.dividendReviews || []).filter((item) => item.sourceDividendKey !== key);
+  return true;
+}
+
+function clearDividendTombstones() {
+  const count = (state.deletedDividendTombstones || []).length;
+  state.deletedDividendTombstones = [];
+  return count;
+}
+
+function upsertDividendReview(asset, row, sourceDividendKey, reason) {
+  state.dividendReviews = normalizeDividendReviews(state.dividendReviews);
+  const now = new Date().toISOString();
+  const existing = state.dividendReviews.find((item) => item.sourceDividendKey === sourceDividendKey);
+  if (existing) {
+    Object.assign(existing, { paymentDate: row.paymentDate || existing.paymentDate, amount: number(row.amount), reason, lastSeenAt: now });
+    return existing;
+  }
+  const entry = {
+    sourceDividendKey,
+    assetId: asset.id,
+    ticker: asset.ticker || null,
+    exDate: row.exDate,
+    paymentDate: row.paymentDate || null,
+    amount: number(row.amount),
+    reason,
+    firstSeenAt: now,
+    lastSeenAt: now,
+  };
+  state.dividendReviews.push(entry);
+  return entry;
+}
+
+function clearDividendReview(sourceDividendKey) {
+  state.dividendReviews = (state.dividendReviews || []).filter((item) => item.sourceDividendKey !== sourceDividendKey);
+}
+
+// A record the user entered or revised by hand. Automatic sync may fill
+// in missing remote dates on it, but must never overwrite its amounts,
+// dates, share count, status, or note.
+function isManuallyProtectedDividend(tx) {
+  if (!tx || tx.type !== "dividend") return false;
+  if (tx.status === "received") return true;
+  if (tx.manualEntry || tx.manualConfirmed || tx.manuallyEditedAt) return true;
+  const note = String(tx.note || "").trim();
+  return Boolean(note) && !isDefaultDeclaredNote(note) && !note.startsWith("到账后已按 ");
+}
+
+function deleteTransaction(transactionId) {
+  const tx = state.transactions.find((item) => item.id === transactionId);
+  if (!tx) return false;
+  if (tx.type === "dividend") {
+    let key = tx.sourceDividendKey || "";
+    if (!key && tx.exDate) {
+      const asset = getAsset(tx.assetId);
+      if (asset) key = getRemoteDividendKey(asset, { exDate: tx.exDate, paymentDate: tx.paymentDate, multiPayment: Boolean(tx.multiPayment) });
+    }
+    if (key) addDividendTombstone(key, tx);
+  }
+  state.transactions = state.transactions.filter((item) => item.id !== transactionId);
+  return true;
 }
 
 function getRemoteDividendKey(asset, row) {
-  return `alpha:${asset.apiSymbol || asset.ticker}:${row.exDate}`;
+  const base = `alpha:${asset.apiSymbol || asset.ticker}:${row.exDate}`;
+  // Genuine multi-payments on one ex date are separate dividends; every
+  // other row keeps the legacy key so existing records stay idempotent.
+  return row.multiPayment && row.paymentDate ? `${base}:${row.paymentDate}` : base;
 }
 
 function syncDeclaredDividendTransactions(asset) {
-  if (!getAsset(asset.id)) return { created: 0, updated: 0 };
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - AUTO_DIVIDEND_LOOKBACK_DAYS);
-  const cutoffDate = isoDate(cutoff);
+  if (!getAsset(asset.id)) return { created: 0, updated: 0, booked: 0, skipped: 0, reviews: 0 };
   const taxPercent = dividendTaxPercentFor(asset);
   let created = 0;
   let updated = 0;
+  let skipped = 0;
+  // No fixed lookback window: the full dividend history can backfill.
+  // Idempotency comes from sourceDividendKey (one transaction per key),
+  // plus an in-run seen set so duplicate rows in one payload cannot
+  // create or overwrite twice. Tombstoned keys (manually deleted) are
+  // never resurrected, and rows whose ex-date holding cannot be proven
+  // from the trade ledger are queued for manual review, not estimated
+  // from the current holding.
+  const seenKeys = new Set();
+  const assessedByExDate = new Map();
+  const rowsByEx = new Map();
+  for (const row of asset.remoteDividends || []) {
+    const list = rowsByEx.get(row.exDate) || [];
+    list.push(row); rowsByEx.set(row.exDate, list);
+  }
 
   (asset.remoteDividends || []).forEach((row) => {
-    if (row.canAutoCreate === false) return;
+    if (isAmbiguousDividendGroup(rowsByEx.get(row.exDate))) {
+      if (row.exDate) upsertDividendReview(asset, row, getRemoteDividendKey(asset, { ...row, multiPayment: false }), "ambiguous_dividend_source");
+      skipped += 1; return;
+    }
+    if (row.canAutoCreate === false || row.ambiguousAmount) { skipped += 1; return; }
     const eventDate = row.paymentDate || row.exDate;
-    if (!row.exDate || !eventDate || eventDate < cutoffDate || number(row.amount) <= 0) return;
-
-    const shareCount = getSharesBeforeExDate(asset.id, row.exDate);
-    if (shareCount <= 0) return;
-
+    if (!row.exDate || !eventDate || number(row.amount) <= 0) return;
     const sourceDividendKey = getRemoteDividendKey(asset, row);
+    const baseKey = `alpha:${asset.apiSymbol || asset.ticker}:${row.exDate}`;
+    if (seenKeys.has(sourceDividendKey)) return;
+    seenKeys.add(sourceDividendKey);
+    if (isDividendTombstoned(sourceDividendKey, baseKey)) { skipped += 1; return; }
+
+    let existing = state.transactions.find((tx) => tx.sourceDividendKey === sourceDividendKey);
+    if (!existing) {
+      existing = state.transactions.find((tx) =>
+        tx.assetId === asset.id &&
+        tx.type === "dividend" &&
+        (tx.exDate === row.exDate || (!tx.exDate && tx.date === eventDate)) &&
+        Math.abs(number(tx.perShare) - number(row.amount)) < 0.000001 &&
+        (!row.multiPayment || (tx.paymentDate || tx.date) === eventDate)
+      );
+    }
+    // An older hand-entered record may lack an idempotency key or differ in
+    // amount. Do not create a second receipt on the same date: review first.
+    if (!existing) {
+      const possible = state.transactions.filter((tx) => tx.assetId === asset.id && tx.type === "dividend" &&
+        (tx.exDate === row.exDate || (!tx.exDate && [tx.date, tx.paymentDate, tx.actualDate].includes(eventDate))));
+      const uncertain = possible.some((tx) => !row.multiPayment ||
+        !tx.multiPayment || (tx.paymentDate || tx.date) === eventDate || Math.abs(number(tx.perShare) - number(row.amount)) < 0.000001);
+      if (uncertain) {
+        upsertDividendReview(asset, row, sourceDividendKey, "possible_existing_dividend");
+        skipped += 1;
+        return;
+      }
+    }
+
+    if (!assessedByExDate.has(row.exDate)) assessedByExDate.set(row.exDate, assessSharesBeforeExDate(asset.id, row.exDate));
+    const assessed = assessedByExDate.get(row.exDate);
+    if (!existing && !assessed.known) {
+      upsertDividendReview(asset, row, sourceDividendKey, assessed.reason);
+      skipped += 1;
+      return;
+    }
+    const shareCount = assessed.known ? assessed.shares : number(existing?.shareCount);
+    if (!existing && shareCount <= 0) {
+      clearDividendReview(sourceDividendKey);
+      return;
+    }
+    clearDividendReview(sourceDividendKey);
+
     const grossDividend = shareCount * number(row.amount);
     const amounts = withholdingAmountsFromGross(grossDividend, taxPercent) || {
       grossDividend,
       taxAndFees: 0,
       netDividend: grossDividend,
     };
-    let existing = state.transactions.find((tx) => tx.sourceDividendKey === sourceDividendKey);
-
-    if (!existing) {
-      existing = state.transactions.find((tx) =>
-        tx.assetId === asset.id &&
-        tx.type === "dividend" &&
-        (tx.exDate === row.exDate || (!tx.exDate && tx.date === eventDate)) &&
-        Math.abs(number(tx.perShare) - number(row.amount)) < 0.000001
-      );
-    }
 
     const remoteFields = {
       sourceDividendKey,
@@ -805,24 +1022,23 @@ function syncDeclaredDividendTransactions(asset) {
       declarationDate: row.declarationDate || "",
       recordDate: row.recordDate || "",
       paymentDate: row.paymentDate || "",
+      multiPayment: Boolean(row.multiPayment),
       shareCount,
       perShare: number(row.amount),
       grossDividend,
     };
 
     if (existing) {
-      const sourceFields = {
-        sourceDividendKey,
-        source: "Alpha Vantage Dividends",
-        isAutoGenerated: true,
-        exDate: row.exDate,
-        declarationDate: row.declarationDate || "",
-        recordDate: row.recordDate || "",
-        paymentDate: row.paymentDate || "",
-      };
-      if (existing.status === "received") {
-        // 已确认的数据以券商实际入账为准，只补充远程日期与来源，不覆盖金额。
-        Object.assign(existing, sourceFields);
+      if (isManuallyProtectedDividend(existing)) {
+        // Confirmed actuals and hand-entered/revised records are final:
+        // sync only fills remote dates that are still missing and stamps
+        // the idempotency key if absent. Amounts, dates, share count,
+        // status, source, and note are never overwritten.
+        if (!existing.sourceDividendKey) existing.sourceDividendKey = sourceDividendKey;
+        if (!existing.exDate) existing.exDate = row.exDate;
+        if (!existing.declarationDate && row.declarationDate) existing.declarationDate = row.declarationDate;
+        if (!existing.recordDate && row.recordDate) existing.recordDate = row.recordDate;
+        if (!existing.paymentDate && row.paymentDate) existing.paymentDate = row.paymentDate;
       } else {
         Object.assign(existing, remoteFields, {
           date: eventDate,
@@ -857,7 +1073,7 @@ function syncDeclaredDividendTransactions(asset) {
   });
 
   const booked = autoBookDueDividends();
-  return { created, updated, booked };
+  return { created, updated, booked, skipped, reviews: (state.dividendReviews || []).filter((item) => item.assetId === asset.id).length };
 }
 
 function autoBookDueDividends() {
@@ -865,6 +1081,13 @@ function autoBookDueDividends() {
   let booked = 0;
   for (const tx of state.transactions) {
     if (tx.type !== "dividend" || tx.status !== "announced") continue;
+    const remote = (getAsset(tx.assetId)?.remoteDividends || []).filter((row) => row.exDate === tx.exDate);
+    if (isAmbiguousDividendGroup(remote)) continue;
+    // Hand-entered or hand-revised announcements stay pending for the
+    // user's own confirmation; only auto-generated estimates auto-book.
+    if (tx.manualEntry || tx.manualConfirmed || tx.manuallyEditedAt) continue;
+    const note = String(tx.note || "").trim();
+    if (note && !isDefaultDeclaredNote(note) && !note.startsWith("到账后已按 ")) continue;
     if ((tx.paymentDate || tx.date) > today) continue;
     const gross = dividendGrossForWithholding(tx);
     if (gross === null) continue;
@@ -1455,7 +1678,7 @@ function renderEvent(tx) {
   const detail = tx.type === "dividend" && tx.exDate
     ? `除息 ${tx.exDate}${tx.paymentDate ? ` · 计划到账 ${tx.paymentDate}` : ""}`
     : tx.note || "无备注";
-  return `<div class="event-item"><div><h4>${escapeHtml(asset?.ticker || "未知标的")} · ${title}</h4><p>${escapeHtml(detail)}</p></div><div class="event-actions"><strong>${amount}</strong>${due ? `<button class="btn yellow compact" data-action="confirm-dividend" data-id="${tx.id}">确认</button>` : ""}</div></div>`;
+  return `<div class="event-item"><div><h4>${escapeHtml(asset?.ticker || "未知标的")} · ${title}</h4><p>${escapeHtml(detail)}</p></div><div class="event-actions"><strong>${amount}</strong>${due ? `<button class="btn yellow compact" data-action="confirm-dividend" data-id="${tx.id}">确认</button>` : ""}${tx.type === "dividend" ? `<button class="btn compact" data-action="delete-transaction" data-id="${escapeHtml(tx.id)}">删除</button>` : ""}</div></div>`;
 }
 
 function renderSettings() {
@@ -1467,9 +1690,11 @@ function renderSettings() {
       <button class="settings-menu-row" data-action="open-milestone-settings"><span><b>自由里程碑</b><small>5 个等级</small></span><em>›</em></button>
     </section>
     <section class="card settings-menu" aria-label="数据与备份">
-      <button class="settings-menu-row" data-action="export-data"><span><b>导出备份</b></span><em>›</em></button>
+      <button class="settings-menu-row" data-action="export-data"><span><b>导出备份</b>${backupReminderDue() ? "<small>已超过30天未导出，浏览器存储被清理会丢数据，建议现在导出一份存到文件App</small>" : `<small>上次导出 ${String(state.settings.lastBackupAt || "").slice(0, 10) || "—"}</small>`}</span><em>›</em></button>
       ${hasUpgradeBackup() ? `<button class="settings-menu-row" data-action="restore-upgrade-backup"><span><b>恢复升级前本机副本</b><small>只恢复这次升级前的本地账本</small></span><em>›</em></button>` : ""}
       <button class="settings-menu-row" data-action="import-data"><span><b>导入备份</b></span><em>›</em></button>
+      ${(state.dividendReviews || []).length ? `<div class="settings-menu-row"><span><b>待人工确认股息 ${(state.dividendReviews || []).length} 笔</b><small>历史持仓、派息来源或已有记录待核实，未自动入账；明确后下次同步自动处理</small></span></div>` : ""}
+      ${(state.deletedDividendTombstones || []).length ? `<button class="settings-menu-row" data-action="clear-dividend-tombstones"><span><b>已删除股息墓碑 ${(state.deletedDividendTombstones || []).length} 条</b><small>手动删除的自动股息不会被同步恢复；点此清除墓碑后可重新补录</small></span><em>›</em></button>` : ""}
       <button class="settings-menu-row danger-row" data-action="reset-data"><span><b>清空数据</b></span><em>›</em></button>
     </section>
     <input class="file-input" id="importFile" type="file" accept="application/json" />
@@ -1765,6 +1990,14 @@ async function handleAction(action, element) {
   if (action === "import-data") { document.querySelector("#importFile")?.click(); }
   if (action === "reset-data") { resetData(); }
   if (action === "delete-asset") { deleteAsset(element.dataset.id); }
+  if (action === "delete-transaction") {
+    if (!confirm("删除这笔股息记录？自动生成的股息删除后不会被同步恢复。")) return;
+    if (deleteTransaction(element.dataset.id)) { saveState(); showToast("股息记录已删除"); render(); }
+  }
+  if (action === "clear-dividend-tombstones") {
+    if (!confirm("清除全部已删除股息墓碑？清除后下次同步可能重新补录这些股息。")) return;
+    clearDividendTombstones(); saveState(); showToast("墓碑已清除"); render();
+  }
 }
 
 function submitTransaction(event) {
@@ -1777,6 +2010,8 @@ function submitTransaction(event) {
     type: transactionType,
     date: data.date,
     note: data.note || "",
+    manualEntry: true,
+    isAutoGenerated: false,
   };
   if (["buy", "sell"].includes(transactionType)) {
     Object.assign(tx, { shares: number(data.shares), price: number(data.price), fees: number(data.fees) });
@@ -2182,9 +2417,82 @@ function restoreUpgradeBackup() {
   applyTheme();
 }
 
+
+// ---- Backup envelope -------------------------------------------------------
+// Exports are wrapped with format/version/time/checksum so a truncated or
+// edited file is rejected on import instead of silently replacing the
+// ledger. Legacy bare-state exports (version 1) are still accepted.
+function backupChecksum(text) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
+function buildBackupEnvelope(payload, exportedAt = new Date().toISOString()) {
+  const body = JSON.stringify(payload);
+  return {
+    backupFormat: "tangping-dividend-backup",
+    backupVersion: 2,
+    exportedAt,
+    appVersion: APP_VERSION,
+    checksum: backupChecksum(body),
+    payload,
+  };
+}
+
+function summarizeBackupState(payload) {
+  const transactions = Array.isArray(payload?.transactions) ? payload.transactions : [];
+  return {
+    assets: Array.isArray(payload?.assets) ? payload.assets.length : 0,
+    transactions: transactions.length,
+    dividends: transactions.filter((tx) => tx.type === "dividend").length,
+    receivedDividends: transactions.filter((tx) => tx.type === "dividend" && tx.status === "received").length,
+    tombstones: Array.isArray(payload?.deletedDividendTombstones) ? payload.deletedDividendTombstones.length : 0,
+    dividendReviews: Array.isArray(payload?.dividendReviews) ? payload.dividendReviews.length : 0,
+  };
+}
+
+function parseBackupText(text) {
+  const parsed = JSON.parse(text);
+  if (parsed?.backupFormat === "tangping-dividend-backup") {
+    if (parsed.backupVersion !== 2 || !parsed.payload) throw new Error("备份版本不支持，未覆盖现有数据");
+    if (backupChecksum(JSON.stringify(parsed.payload)) !== parsed.checksum) throw new Error("备份校验失败，文件可能损坏，未覆盖现有数据");
+    const payload = parsed.payload;
+    if (payload.version !== 1 || !Array.isArray(payload.assets) || !Array.isArray(payload.transactions)) throw new Error("备份内容格式无效，未覆盖现有数据");
+    return { payload, exportedAt: parsed.exportedAt || null, summary: summarizeBackupState(payload) };
+  }
+  if (parsed?.version === 1 && Array.isArray(parsed.assets) && Array.isArray(parsed.transactions)) {
+    return { payload: parsed, exportedAt: null, summary: summarizeBackupState(parsed) };
+  }
+  throw new Error("文件格式不正确，未覆盖现有数据");
+}
+
+// Rotating on-device copies (newest first). These do not survive iOS
+// clearing site storage; they protect against bad imports/deletes, while
+// the exported file is the real off-device backup.
+function rotateLocalBackup(reason) {
+  try {
+    const slots = JSON.parse(localStorage.getItem(LOCAL_BACKUP_SLOTS_KEY) || "[]");
+    const list = Array.isArray(slots) ? slots : [];
+    list.unshift({ createdAt: new Date().toISOString(), reason, raw: localStorage.getItem(STORAGE_KEY) });
+    localStorage.setItem(LOCAL_BACKUP_SLOTS_KEY, JSON.stringify(list.slice(0, LOCAL_BACKUP_SLOT_LIMIT)));
+    return true;
+  } catch { return false; }
+}
+
+function backupReminderDue(now = new Date()) {
+  if (!state.transactions.length) return false;
+  const last = Date.parse(state.settings.lastBackupAt || "");
+  if (!Number.isFinite(last)) return true;
+  return now.getTime() - last > BACKUP_REMINDER_DAYS * 24 * 60 * 60 * 1000;
+}
+
 function exportData() {
-  if (!storageReadError) { state.settings.lastBackupAt = new Date().toISOString(); saveState(); }
-  const blob = new Blob([storageReadError ? localStorage.getItem(STORAGE_KEY) : JSON.stringify(state, null, 2)], { type: "application/json" });
+  if (!storageReadError) { state.settings.lastBackupAt = new Date().toISOString(); saveState(); rotateLocalBackup("export"); }
+  const blob = new Blob([storageReadError ? localStorage.getItem(STORAGE_KEY) : JSON.stringify(buildBackupEnvelope(state), null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -2198,9 +2506,11 @@ async function importData(event) {
   const file = event.target.files?.[0];
   if (!file) return;
   try {
-    const imported = JSON.parse(await file.text());
-    if (imported.version !== 1 || !Array.isArray(imported.assets) || !Array.isArray(imported.transactions)) throw new Error("invalid");
-    const currentBackup = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+    const { payload: imported, exportedAt, summary } = parseBackupText(await file.text());
+    const preview = `导入备份预览：标的 ${summary.assets} 个，记录 ${summary.transactions} 笔（股息 ${summary.dividends} 笔，其中已确认到账 ${summary.receivedDividends} 笔），删除墓碑 ${summary.tombstones} 条，待确认股息 ${summary.dividendReviews} 笔${exportedAt ? `，导出于 ${exportedAt.slice(0, 10)}` : "，旧格式备份"}。\n导入将覆盖当前账本，当前数据会先自动备份。确定导入吗？`;
+    if (!confirm(preview)) return;
+    rotateLocalBackup("before-import");
+    const currentBackup = new Blob([JSON.stringify(buildBackupEnvelope(state), null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(currentBackup);
     const link = document.createElement("a");
     link.href = url;
@@ -2213,13 +2523,16 @@ async function importData(event) {
     applyTheme();
     showToast("导入成功");
     render();
-  } catch {
-    showToast("文件格式不正确，未覆盖现有数据");
+  } catch (error) {
+    showToast(error?.message || "文件格式不正确，未覆盖现有数据");
+  } finally {
+    event.target.value = "";
   }
 }
 
 function resetData() {
   if (!confirm("确定清空全部交易和设置？此操作不可撤销。")) return;
+  rotateLocalBackup("before-reset");
   state = structuredClone(defaultState);
   saveState();
   applyTheme();
@@ -2250,8 +2563,14 @@ function deleteAsset(assetId) {
   } catch {
     return showToast("自动备份失败，已取消删除");
   }
+  // Tombstone auto-booked dividends so re-adding the ticker later does
+  // not resurrect records the user deleted with the asset.
+  for (const tx of related) {
+    if (tx.type === "dividend" && tx.sourceDividendKey) addDividendTombstone(tx.sourceDividendKey, tx);
+  }
   state.assets = state.assets.filter((asset) => asset.id !== assetId);
   state.transactions = state.transactions.filter((tx) => tx.assetId !== assetId);
+  state.dividendReviews = (state.dividendReviews || []).filter((item) => item.assetId !== assetId);
   saveState();
   modal = null;
   showToast(related.length ? `标的及 ${related.length} 笔相关记录已删除` : "标的已删除");

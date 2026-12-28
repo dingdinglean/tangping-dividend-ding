@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commitMarketSnapshot } from "../scripts/commit-market-snapshot.mjs";
@@ -33,7 +33,6 @@ test("an unchanged snapshot is not committed and a rejected push leaves the publ
   const bare = join(root, "bare.git");
   const work = join(root, "work");
   git(["init", "--bare", "-b", "main", bare], root);
-  await chmod(join(bare, "hooks", "pre-receive"), 0o755).catch(() => {});
   git(["clone", bare, work], root);
   git(["config", "user.name", "Test"], work);
   git(["config", "user.email", "test@example.com"], work);
@@ -48,9 +47,11 @@ test("an unchanged snapshot is not committed and a rejected push leaves the publ
   assert.equal(unchanged.committed, false);
   assert.equal(git(["rev-list", "--count", "HEAD"], work).trim(), "1");
   await writeFile(join(work, "data", "market.json"), original.replace("2026-11-06", "2026-11-09"));
-  await writeFile(join(bare, "hooks", "pre-receive"), "#!/bin/sh\necho push rejected >&2\nexit 1\n");
-  await chmod(join(bare, "hooks", "pre-receive"), 0o755);
-  assert.throws(() => commitMarketSnapshot({ cwd: work, branch: "main" }), /push rejected/);
+  // Simulate a rejected push without a pre-receive hook: some sandboxes
+  // disable repo hooks entirely, so point only the push URL at a missing
+  // repository. Fetch (pull --rebase) still uses the real remote.
+  git(["remote", "set-url", "--push", "origin", join(root, "missing.git")], work);
+  assert.throws(() => commitMarketSnapshot({ cwd: work, branch: "main" }), /git push failed/);
   const published = git(["--git-dir", bare, "show", "main:data/market.json"], root);
   assert.match(published, /2026-11-06/);
   assert.doesNotMatch(published, /2026-11-09/);

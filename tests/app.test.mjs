@@ -667,7 +667,7 @@ test("confirmed dividend persists the final displayed net amount used by receipt
   })()`));
   assert.deepEqual(saved.tx, {
     id: "confirmed", assetId: "a", type: "dividend", status: "received", date: "2026-09-18", actualDate: "2026-09-18",
-    grossDividend: 55.15, taxAndFees: 5.52, netDividend: 49.63, isEstimatedNet: false, note: "IBKR", confirmedAt: saved.tx.confirmedAt,
+    grossDividend: 55.15, taxAndFees: 5.52, netDividend: 49.63, isEstimatedNet: false, note: "IBKR", confirmedAt: saved.tx.confirmedAt, manualConfirmed: true, manuallyEditedAt: saved.tx.manuallyEditedAt,
   });
   assert.equal(saved.received, 49.63);
   assert.equal(saved.september, 49.63);
@@ -1461,4 +1461,238 @@ test("GPIQ and GPIX migrate once, preserve manual entries and leave the ledger i
     assert.equal(fresh.run(`state.assets.filter(asset => asset.ticker === "${ticker}").length`), 1);
     assert.equal(fresh.run(`calculatePortfolio().positions.find(p => p.asset.ticker === "${ticker}").shares`), 0);
   }
+});
+
+test("dividend backfill has no 120-day limit and repeated sync stays idempotent", () => {
+  const a = app(fixture());
+  a.run(`state.assets[0].remoteDividends=[
+    {exDate:"2026-02-10",paymentDate:"2026-02-20",amount:1},
+    {exDate:"2026-02-10",paymentDate:"2026-02-20",amount:1},
+    {exDate:"2026-08-10",paymentDate:"2026-08-20",amount:2}];
+    syncDeclaredDividendTransactions(state.assets[0]);
+    syncDeclaredDividendTransactions(state.assets[0]);`);
+  const divs = a.run('state.transactions.filter(tx=>tx.type==="dividend")');
+  assert.equal(divs.length, 2);
+  const old = divs.find((tx) => tx.exDate === "2026-02-10");
+  assert.equal(old.status, "received");
+  assert.equal(old.isEstimatedNet, true);
+  assert.equal(old.netDividend, 90);
+});
+
+test("confirmed received amount is never overwritten by remote revision", () => {
+  const a = app(fixture());
+  a.run(`state.transactions.push({id:"d1",assetId:"a",type:"dividend",date:"2025-03-20",exDate:"2025-03-10",paymentDate:"2025-03-20",status:"received",netDividend:88.5,perShare:1,sourceDividendKey:"alpha:TEST:2025-03-10"});
+    state.assets[0].remoteDividends=[{exDate:"2025-03-10",paymentDate:"2025-03-20",amount:1.2}];
+    syncDeclaredDividendTransactions(state.assets[0]);`);
+  const divs = a.run('state.transactions.filter(tx=>tx.type==="dividend")');
+  assert.equal(divs.length, 1);
+  assert.equal(divs[0].netDividend, 88.5);
+  assert.equal(divs[0].status, "received");
+});
+
+test("announced estimate updates on revision, keeping announced/received distinct", () => {
+  const a = app(fixture());
+  a.run(`state.assets[0].remoteDividends=[{exDate:"2026-09-10",paymentDate:"2026-09-20",amount:1}];
+    syncDeclaredDividendTransactions(state.assets[0]);
+    state.assets[0].remoteDividends=[{exDate:"2026-09-10",paymentDate:"2026-09-20",amount:1.5}];
+    syncDeclaredDividendTransactions(state.assets[0]);`);
+  const divs = a.run('state.transactions.filter(tx=>tx.type==="dividend")');
+  assert.equal(divs.length, 1);
+  assert.equal(divs[0].status, "announced");
+  assert.equal(divs[0].isEstimatedNet, true);
+  assert.equal(divs[0].netDividend, 135);
+});
+
+test("genuine multi-payment rows book separately; ambiguous rows never auto-book", () => {
+  const a = app(fixture());
+  a.run(`state.assets[0].remoteDividends=[
+    {exDate:"2026-08-10",paymentDate:"2026-08-15",amount:1,multiPayment:true},
+    {exDate:"2026-08-10",paymentDate:"2026-08-25",amount:0.5,multiPayment:true},
+    {exDate:"2026-07-10",paymentDate:"2026-07-15",amount:1,ambiguousAmount:true,canAutoCreate:false}];
+    syncDeclaredDividendTransactions(state.assets[0]);
+    syncDeclaredDividendTransactions(state.assets[0]);`);
+  const divs = a.run('state.transactions.filter(tx=>tx.type==="dividend")');
+  assert.equal(divs.length, 2);
+  assert.equal(divs.map((tx) => tx.netDividend).sort((x, y) => x - y).join(","), "45,90");
+  assert.equal(new Set(divs.map((tx) => tx.sourceDividendKey)).size, 2);
+});
+
+test("backup envelope round-trips, tampering is rejected, legacy backups still parse", () => {
+  const a = app(fixture());
+  const envelope = a.run('JSON.stringify(buildBackupEnvelope(state, "2026-09-05T00:00:00.000Z"))');
+  const parsed = a.run(`parseBackupText(${JSON.stringify(envelope)})`);
+  assert.equal(parsed.summary.assets, 1);
+  assert.equal(parsed.exportedAt, "2026-09-05T00:00:00.000Z");
+  const tampered = envelope.replace('"currentPrice":100', '"currentPrice":999');
+  assert.throws(() => a.run(`parseBackupText(${JSON.stringify(tampered)})`), /校验失败/);
+  const legacy = a.run('parseBackupText(JSON.stringify(state))');
+  assert.equal(legacy.summary.transactions, 1);
+  assert.equal(legacy.exportedAt, null);
+});
+
+test("backup reminder fires after 30 days and local slots rotate to three", () => {
+  const a = app(fixture());
+  assert.equal(a.run('backupReminderDue(new Date("2026-09-05T12:00:00Z"))'), true);
+  a.run('state.settings.lastBackupAt="2026-08-20T00:00:00.000Z"');
+  assert.equal(a.run('backupReminderDue(new Date("2026-09-05T12:00:00Z"))'), false);
+  a.run('state.settings.lastBackupAt="2026-07-01T00:00:00.000Z"');
+  assert.equal(a.run('backupReminderDue(new Date("2026-09-05T12:00:00Z"))'), true);
+  a.run('saveState(); rotateLocalBackup("t1"); rotateLocalBackup("t2"); rotateLocalBackup("t3"); rotateLocalBackup("t4")');
+  const slots = JSON.parse(a.storage.get("tangping-dividend.local-backup-slots"));
+  assert.equal(slots.length, 3);
+  assert.equal(slots[0].reason, "t4");
+});
+
+test("deleted auto dividend stays deleted across sync and backup restore; clearing tombstone allows backfill", () => {
+  const a = app(fixture());
+  a.run(`state.assets[0].remoteDividends=[{exDate:"2026-08-10",paymentDate:"2026-08-20",amount:1}];
+    syncDeclaredDividendTransactions(state.assets[0]);`);
+  const id = a.run('state.transactions.find(tx=>tx.type==="dividend").id');
+  assert.equal(a.run(`deleteTransaction(${JSON.stringify(id)})`), true);
+  assert.equal(a.run("state.deletedDividendTombstones.length"), 1);
+  assert.equal(a.run("state.deletedDividendTombstones[0].sourceDividendKey"), "alpha:TEST:2026-08-10");
+  assert.ok(a.run("state.deletedDividendTombstones[0].deletedAt"));
+  a.run("syncDeclaredDividendTransactions(state.assets[0]); syncDeclaredDividendTransactions(state.assets[0]);");
+  assert.equal(a.run('state.transactions.filter(tx=>tx.type==="dividend").length'), 0);
+  // Tombstone travels with the backup envelope and still blocks after restore.
+  const envelope = a.run('JSON.stringify(buildBackupEnvelope(state))');
+  const b = app(fixture());
+  b.run(`(() => { const { payload } = parseBackupText(${JSON.stringify(envelope)});
+    localStorage.setItem("tangping-dividend.v1", JSON.stringify(payload)); state = loadState(); })();
+    state.assets[0].remoteDividends=[{exDate:"2026-08-10",paymentDate:"2026-08-20",amount:1}];
+    syncDeclaredDividendTransactions(state.assets[0]);`);
+  assert.equal(b.run("state.deletedDividendTombstones.length"), 1);
+  assert.equal(b.run('state.transactions.filter(tx=>tx.type==="dividend").length'), 0);
+  assert.match(b.run("renderSettings()"), /已删除股息墓碑 1 条/);
+  b.run("clearDividendTombstones(); syncDeclaredDividendTransactions(state.assets[0]);");
+  assert.equal(b.run('state.transactions.filter(tx=>tx.type==="dividend").length'), 1);
+});
+
+test("backfill uses ex-date ledger holding; unknown historical holding queues review, never current shares", () => {
+  const a = app(fixture()); // buy 100 on 2026-01-01
+  a.run(`state.transactions.push({id:"s1",assetId:"a",type:"sell",date:"2026-03-01",shares:40});
+    state.assets[0].remoteDividends=[
+      {exDate:"2025-06-10",paymentDate:"2025-06-20",amount:1},
+      {exDate:"2026-02-10",paymentDate:"2026-02-20",amount:1},
+      {exDate:"2026-04-10",paymentDate:"2026-04-20",amount:1}];
+    syncDeclaredDividendTransactions(state.assets[0]);`);
+  const divs = JSON.parse(a.run('JSON.stringify(state.transactions.filter(tx=>tx.type==="dividend"))'));
+  assert.equal(divs.length, 2);
+  assert.equal(divs.find((tx) => tx.exDate === "2026-02-10").shareCount, 100);
+  assert.equal(divs.find((tx) => tx.exDate === "2026-04-10").shareCount, 60);
+  const reviews = JSON.parse(a.run("JSON.stringify(state.dividendReviews)"));
+  assert.equal(reviews.length, 1);
+  assert.equal(reviews[0].exDate, "2025-06-10");
+  assert.equal(reviews[0].reason, "ex_date_before_first_trade");
+  // Repeated sync does not duplicate the review or book an estimate.
+  a.run("syncDeclaredDividendTransactions(state.assets[0])");
+  assert.equal(a.run("state.dividendReviews.length"), 1);
+  assert.equal(a.run('state.transactions.filter(tx=>tx.type==="dividend").length'), 2);
+  // Once the opening buy is recorded, the queued dividend backfills.
+  a.run(`state.transactions.push({id:"open",assetId:"a",type:"buy",date:"2025-01-01",shares:50});
+    syncDeclaredDividendTransactions(state.assets[0]);`);
+  assert.equal(a.run("state.dividendReviews.length"), 0);
+  assert.equal(a.run('state.transactions.find(tx=>tx.exDate==="2025-06-10").shareCount'), 50);
+  // Sell exceeding recorded buys also means the ledger cannot prove holding.
+  const c = app(fixture());
+  c.run(`state.transactions.push({id:"s9",assetId:"a",type:"sell",date:"2026-02-01",shares:150});
+    state.assets[0].remoteDividends=[{exDate:"2026-03-10",paymentDate:"2026-03-20",amount:1}];
+    syncDeclaredDividendTransactions(state.assets[0]);`);
+  assert.equal(c.run('state.transactions.filter(tx=>tx.type==="dividend").length'), 0);
+  assert.equal(c.run("state.dividendReviews[0].reason"), "sell_exceeds_recorded_buys");
+});
+
+test("manual entries, manual revisions and confirmed actuals are never overwritten by sync", () => {
+  const a = app(fixture());
+  const before = a.run(`(() => {
+    state.transactions.push(
+      {id:"manual",assetId:"a",type:"dividend",date:"2026-08-21",exDate:"2026-08-10",paymentDate:"2026-08-21",status:"announced",shareCount:77,perShare:1,grossDividend:77,taxAndFees:3,netDividend:74,note:"我手动记的",manualEntry:true,isAutoGenerated:false},
+      {id:"revised",assetId:"a",type:"dividend",date:"2026-07-21",exDate:"2026-07-10",paymentDate:"2026-07-21",status:"announced",shareCount:88,perShare:1,grossDividend:88,taxAndFees:2,netDividend:86,note:"人工修订过",isAutoGenerated:true,manuallyEditedAt:"2026-07-15T00:00:00.000Z",sourceDividendKey:"alpha:TEST:2026-07-10"},
+      {id:"actual",assetId:"a",type:"dividend",date:"2026-06-22",actualDate:"2026-06-22",exDate:"2026-06-10",paymentDate:"2026-06-20",status:"received",shareCount:99,perShare:1,grossDividend:99,taxAndFees:9,netDividend:90,note:"券商实际",manualConfirmed:true,isEstimatedNet:false,sourceDividendKey:"alpha:TEST:2026-06-10"});
+    return JSON.stringify(state.transactions);
+  })()`);
+  a.run(`state.assets[0].remoteDividends=[
+      {exDate:"2026-08-10",paymentDate:"2026-08-20",amount:1},
+      {exDate:"2026-07-10",paymentDate:"2026-07-20",amount:2},
+      {exDate:"2026-06-10",paymentDate:"2026-06-20",amount:3}];
+    syncDeclaredDividendTransactions(state.assets[0]);
+    syncDeclaredDividendTransactions(state.assets[0]);
+    autoBookDueDividends();`);
+  const after = JSON.parse(a.run("JSON.stringify(state.transactions)"));
+  const beforeRows = JSON.parse(before);
+  for (const id of ["b", "manual", "revised", "actual"]) {
+    const oldRow = beforeRows.find((tx) => tx.id === id);
+    const newRow = after.find((tx) => tx.id === id);
+    for (const field of ["date", "actualDate", "status", "shareCount", "perShare", "grossDividend", "taxAndFees", "netDividend", "note", "shares", "price"]) {
+      assert.deepEqual(newRow[field], oldRow[field], `${id}.${field}`);
+    }
+  }
+  assert.equal(after.filter((tx) => tx.type === "dividend").length, 3);
+});
+
+test("old-version state migrates, backup restores, repeated sync is idempotent, rollback restores prior ledger", () => {
+  // Pre-7.7.13 bare state: no tombstones/reviews, partial migrations.
+  const old = {
+    version: 1,
+    settings: { exchangeRate: 7.1 },
+    assets: [{ id: "a", ticker: "TEST", frequency: "monthly", currentPrice: 90, remoteDividends: [] }],
+    transactions: [
+      { id: "buy1", assetId: "a", type: "buy", date: "2025-01-01", shares: 100, price: 80 },
+      { id: "div1", assetId: "a", type: "dividend", date: "2025-06-20", exDate: "2025-06-10", status: "received", netDividend: 90, perShare: 1, shareCount: 100 },
+    ],
+    migrations: { xqqi: true },
+  };
+  const a = app(structuredClone(old));
+  assert.deepEqual(JSON.parse(a.run("JSON.stringify(state.deletedDividendTombstones)")), []);
+  assert.deepEqual(JSON.parse(a.run("JSON.stringify(state.dividendReviews)")), []);
+  assert.equal(a.run("state.transactions.length"), 2);
+  // Legacy bare backup parses; envelope backup round-trips into a fresh app.
+  assert.equal(a.run(`parseBackupText(${JSON.stringify(JSON.stringify(old))}).summary.transactions`), 2);
+  a.run(`state.assets[0].remoteDividends=[{exDate:"2025-06-10",paymentDate:"2025-06-20",amount:1},{exDate:"2025-09-10",paymentDate:"2025-09-20",amount:1}];
+    syncDeclaredDividendTransactions(state.assets[0]);
+    syncDeclaredDividendTransactions(state.assets[0]);`);
+  assert.equal(a.run('state.transactions.filter(tx=>tx.type==="dividend").length'), 2);
+  assert.equal(a.run('state.transactions.find(tx=>tx.id==="div1").netDividend'), 90);
+  const envelope = a.run("JSON.stringify(buildBackupEnvelope(state))");
+  const restored = app(fixture());
+  restored.run(`(() => { const { payload } = parseBackupText(${JSON.stringify(envelope)});
+    localStorage.setItem("tangping-dividend.v1", JSON.stringify(payload)); state = loadState(); })()`);
+  assert.equal(restored.run("state.transactions.length"), a.run("state.transactions.length"));
+  restored.run("syncDeclaredDividendTransactions(state.assets[0]); syncDeclaredDividendTransactions(state.assets[0]);");
+  assert.equal(restored.run('state.transactions.filter(tx=>tx.type==="dividend").length'), 2);
+  // Rollback: importing the old bare backup restores the prior ledger exactly.
+  restored.run(`(() => { const { payload } = parseBackupText(${JSON.stringify(JSON.stringify(old))});
+    localStorage.setItem("tangping-dividend.v1", JSON.stringify(payload)); state = loadState(); })()`);
+  assert.equal(restored.run("state.transactions.length"), 2);
+  assert.equal(restored.run('state.transactions.find(tx=>tx.id==="div1").netDividend'), 90);
+  assert.deepEqual(JSON.parse(restored.run("JSON.stringify(state.deletedDividendTombstones)")), []);
+});
+
+test("legacy manual receipt with differing amount is not duplicated by full-history backfill", () => {
+  const a = app(fixture());
+  a.run(`state.transactions.push({id:"legacy",assetId:"a",type:"dividend",date:"2026-03-20",status:"received",netDividend:42,perShare:0.5,shareCount:100});
+    state.assets[0].remoteDividends=[{exDate:"2026-03-10",paymentDate:"2026-03-20",amount:0.6}];
+    syncDeclaredDividendTransactions(state.assets[0]); syncDeclaredDividendTransactions(state.assets[0]);`);
+  assert.equal(a.run('state.transactions.filter(tx=>tx.type==="dividend").length'),1);
+  assert.equal(a.run('state.transactions.find(tx=>tx.id==="legacy").netDividend'),42);
+});
+
+test("an ambiguous legacy history stays blocked until the exact snapshot resolves it", () => {
+  const a = app(fixture());
+  a.run(`state.assets[0].remoteDividends=[{exDate:"2026-03-10",paymentDate:"2026-03-20",amount:0.6},{exDate:"2026-03-10",paymentDate:"2026-03-21",amount:0.8}];
+    syncDeclaredDividendTransactions(state.assets[0]);`);
+  assert.equal(a.run('state.transactions.filter(tx=>tx.type==="dividend").length'),0);
+  a.run(`state.assets[0].remoteDividends=mergeSnapshotDividendHistory(state.assets[0].remoteDividends,[{exDate:"2026-03-10",paymentDate:"2026-03-20",amount:0.6}]);
+    syncDeclaredDividendTransactions(state.assets[0]); syncDeclaredDividendTransactions(state.assets[0]);`);
+  assert.equal(a.run('state.assets[0].remoteDividends.length'),1);
+  assert.equal(a.run('state.transactions.filter(tx=>tx.type==="dividend").length'),1);
+  assert.equal(a.run('state.transactions.find(tx=>tx.type==="dividend").perShare'),0.6);
+});
+
+test("a previously announced estimate does not auto-book when snapshot marks the date ambiguous", () => {
+  const a = app(fixture(),{now:"2026-09-01T12:00:00Z"});
+  a.run(`state.assets[0].remoteDividends=[{exDate:"2026-08-25",paymentDate:"2026-09-10",amount:1}];syncDeclaredDividendTransactions(state.assets[0]);`);
+  a.setNow("2026-09-12T12:00:00Z");
+  a.run(`state.assets[0].remoteDividends=mergeSnapshotDividendHistory(state.assets[0].remoteDividends,[{exDate:"2026-08-25",paymentDate:"2026-09-10",amount:1,ambiguousAmount:true,canAutoCreate:false}]);syncDeclaredDividendTransactions(state.assets[0]);`);
+  assert.equal(a.run('state.transactions.find(tx=>tx.type==="dividend").status'),"announced");
 });

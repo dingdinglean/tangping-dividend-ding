@@ -1,5 +1,5 @@
-import { githubPagesSnapshotMirror } from "./pwa-release.js?v=7.7.12";
-import { latestCompletedUsTradingSession, sessionDateFromTimestamp } from "./market-calendar.js?v=7.7.12";
+import { githubPagesSnapshotMirror } from "./pwa-release.js?v=7.7.13";
+import { latestCompletedUsTradingSession, sessionDateFromTimestamp } from "./market-calendar.js?v=7.7.13";
 
 const FX_PRIMARY = "https://api.frankfurter.dev/v2/rate/USD/CNY";
 const FX_BACKUP = "https://open.er-api.com/v6/latest/USD";
@@ -57,7 +57,7 @@ export function normalizeSnapshotDividends(data) {
     const amount = Number(item.amount);
     const exDate = item.ex_date || item.exDate;
     if (!validDate(exDate) || !Number.isFinite(amount) || amount < 0) return [];
-    return [{ exDate, declarationDate: item.declaration_date || item.declarationDate || "", recordDate: item.record_date || item.recordDate || "", paymentDate: item.payment_date || item.paymentDate || "", amount }];
+    return [{ exDate, declarationDate: item.declaration_date || item.declarationDate || "", recordDate: item.record_date || item.recordDate || "", paymentDate: item.payment_date || item.paymentDate || "", amount, ...(item.source ? { source: item.source } : {}), ...(item.multi_payment ? { multiPayment: true } : {}), ...(item.ambiguous_amount ? { ambiguousAmount: true, canAutoCreate: false, ambiguousAmounts: item.ambiguous_amounts || [] } : {}) }];
   });
 }
 export async function fetchAlphaDividends(symbol) { const row = parseSnapshot(await loadSnapshot(), symbol, "DIVIDENDS"); const dividends = normalizeSnapshotDividends(row.data); if (!dividends.length) throw new Error(`${symbol} 未返回有效股息记录`); return { dividends, source: row.source, quality: "exact", fetchedAt: row.fetched_at, refreshWarning: row._status === "stale" ? "股息来源刷新失败，继续使用上次有效数据" : null }; }

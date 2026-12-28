@@ -668,8 +668,17 @@ function richerRow(rows) {
 // Merge by ex date. A shorter, empty, or blank feed cannot delete a known row
 // or replace a known amount with a blank. A same-or-higher-priority source may
 // correct an amount; the previous amount stays on the row. Two different
-// explicit amounts on one ex date are both kept. A lower-priority source that
-// disagrees is reported and does not override.
+// explicit amounts on one ex date are NOT automatically separate payments
+// just because their payment dates differ: that pattern is also produced by
+// source errors and payment-date revisions. They are kept as a genuine
+// multi-payment only with extra evidence — the prior snapshot already
+// carried the same multi-payment rows, rows come from distinct sources,
+// other ex dates in the prior history already show multi-payments for this
+// symbol, or record dates differ as well as payment dates. Without such
+// evidence a single row is kept and flagged ambiguous_amount so the
+// frontend cannot auto-book it. Same amount with a changed payment date is
+// a date revision of one payment. A lower-priority source that disagrees
+// is reported and does not override.
 export function mergeDividends(previous, incoming) {
   const priorSource = String(previous?.source || "");
   const incomingSource = String(incoming?.source || "");
@@ -683,7 +692,7 @@ export function mergeDividends(previous, incoming) {
     const amount = explicitDividendAmount(item?.amount);
     const ex_date = isoDate(item?.ex_date);
     if (!validDate(ex_date) || amount === null) return [];
-    return [{ ...item, ex_date, amount, source: incomingSource || item.source || "" }];
+    return [{ ...item, ex_date, amount, source: item.source || incomingSource || "" }];
   });
   const notes = [];
   const blanks = (incoming?.data || []).filter((item) => validDate(isoDate(item?.ex_date)) && explicitDividendAmount(item?.amount) === null);
@@ -726,19 +735,57 @@ export function mergeDividends(previous, incoming) {
     const distinct = [];
     for (const row of rows) {
       const same = distinct.find((item) => item.amount === row.amount);
-      if (same) Object.assign(same, copyKnownDates(same, row, true));
-      else distinct.push(row);
+      if (same) {
+        // Same amount, different payment date: a payment-date revision
+        // of one dividend, not two payments. Keep the latest date seen.
+        if (validDate(same.payment_date) && validDate(row.payment_date) && same.payment_date !== row.payment_date) {
+          notes.push({ kind: "payment_date_revision", ex_date: ex, amount: row.amount, previous_payment_date: same.payment_date, payment_date: row.payment_date, source: incomingSource });
+        }
+        Object.assign(same, copyKnownDates(same, row, true));
+      } else distinct.push(row);
     }
     const prior = byEx.get(ex) || [];
     if (distinct.length > 1) {
-      const kept = prior.map((row) => ({ ...row }));
-      for (const row of distinct) {
-        const match = kept.find((item) => item.amount === row.amount);
-        if (match) Object.assign(match, copyKnownDates(match, row, incomingRank >= dividendSourceRank(match.source || priorSource)));
-        else kept.push(row);
-        notes.push({ kind: "distinct_amounts", ex_date: ex, amount: row.amount, source: incomingSource });
+      // Same ex date, several explicit amounts. Different payment dates
+      // alone do not prove separate payments (source error / date
+      // revision look identical), so require extra evidence before
+      // marking a genuine multi-payment. Otherwise keep exactly one
+      // flagged row so the frontend cannot book the dividend twice,
+      // and report every candidate amount.
+      const payDates = distinct.map((row) => validDate(row.payment_date) ? row.payment_date : "");
+      const distinctPayDates = payDates.every(Boolean) && new Set(payDates).size === distinct.length;
+      const recordDates = distinct.map((row) => validDate(row.record_date) ? row.record_date : "");
+      const distinctRecordDates = recordDates.every(Boolean) && new Set(recordDates).size === distinct.length;
+      const distinctSources = new Set(distinct.map((row) => String(row.source || "")).filter(Boolean)).size > 1;
+      const priorMultiConfirmed = prior.length > 1 && prior.every((item) => item.multi_payment)
+        && distinct.every((row) => prior.some((item) => item.amount === row.amount && item.payment_date === row.payment_date));
+      const priorMultiPattern = priorRows.some((item) => item.multi_payment && item.ex_date !== ex);
+      const multiEvidence = priorMultiConfirmed ? "prior_snapshot"
+        : distinctSources ? "distinct_sources"
+        : distinctRecordDates ? "distinct_record_dates"
+        : priorMultiPattern ? "historical_pattern"
+        : null;
+      const separatePayments = distinctPayDates && Boolean(multiEvidence);
+      for (const row of distinct) notes.push({ kind: "distinct_amounts", ex_date: ex, amount: row.amount, payment_date: validDate(row.payment_date) ? row.payment_date : null, classification: separatePayments ? "multi_payment" : "ambiguous_single_payment", ...(multiEvidence ? { evidence: multiEvidence } : {}), source: incomingSource });
+      if (separatePayments) {
+        const kept = distinct.map((row) => ({ ...row, multi_payment: true }));
+        for (const row of kept) delete row.ambiguous_amount;
+        byEx.set(ex, kept);
+        continue;
       }
-      byEx.set(ex, kept);
+      const priorMatch = prior.find((item) => item.amount > 0 && distinct.some((row) => row.amount === item.amount));
+      const nonzero = distinct.filter((row) => row.amount > 0);
+      const keeper = priorMatch
+        ? copyKnownDates({ ...priorMatch }, distinct.find((row) => row.amount === priorMatch.amount), incomingRank >= dividendSourceRank(priorMatch.source || priorSource))
+        : { ...(nonzero.length === 1 ? nonzero[0] : richerRow(distinct)) };
+      delete keeper.multi_payment;
+      // A zero placeholder revised by one nonzero amount is resolved;
+      // several nonzero candidates stay ambiguous even when a prior
+      // amount is kept, until the source clarifies.
+      if (nonzero.length > 1) keeper.ambiguous_amount = true;
+      else delete keeper.ambiguous_amount;
+      keeper.ambiguous_amounts = distinct.map((row) => row.amount);
+      byEx.set(ex, [keeper]);
       continue;
     }
     const row = distinct[0];
@@ -754,12 +801,20 @@ export function mergeDividends(previous, incoming) {
     }
     const old = prior[0];
     if (old.amount === row.amount) {
-      byEx.set(ex, [copyKnownDates(old, row, incomingRank >= dividendSourceRank(old.source || priorSource))]);
+      // One unambiguous row (possibly a payment-date revision of the
+      // same amount) resolves any earlier ambiguity.
+      const resolved = copyKnownDates(old, row, incomingRank >= dividendSourceRank(old.source || priorSource));
+      delete resolved.ambiguous_amount;
+      delete resolved.ambiguous_amounts;
+      byEx.set(ex, [resolved]);
       continue;
     }
     if (incomingRank >= dividendSourceRank(old.source || priorSource)) {
       const history = Array.isArray(old.amount_provenance) ? old.amount_provenance : [];
       const corrected = copyKnownDates({ ...old, amount: row.amount, source: incomingSource || old.source }, row, true);
+      delete corrected.ambiguous_amount;
+      delete corrected.ambiguous_amounts;
+      delete corrected.multi_payment;
       corrected.amount_provenance = [...history, { previous_amount: old.amount, previous_source: old.source || priorSource || "snapshot", source: incomingSource }];
       byEx.set(ex, [corrected]);
       notes.push({ kind: "correction", ex_date: ex, previous_amount: old.amount, amount: row.amount, previous_source: old.source || priorSource, source: incomingSource });

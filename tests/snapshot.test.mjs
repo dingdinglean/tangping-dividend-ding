@@ -689,7 +689,10 @@ test("an explicit zero is stored and a lower-priority conflict does not override
     source: "Nasdaq official dividends",
     fetched_at: "2026-05-09T00:00:00.000Z",
   });
-  assert.deepEqual(distinct.dividends.data.map((row) => row.amount).sort(), [0, 0.1]);
+  // Same ex date + same payment date: one payment, the zero placeholder is
+  // revised to the explicit amount instead of booking both rows.
+  assert.deepEqual(distinct.dividends.data.map((row) => row.amount), [0.1]);
+  assert.ok(distinct.notes.some((note) => note.kind === "distinct_amounts" && note.classification === "ambiguous_single_payment"));
   const conflict = mergeDividends(verifiedHistory, {
     data: [{ ex_date: "2026-10-07", amount: 0.1, payment_date: "2026-10-09" }],
     source: "Yahoo Finance Dividends",
@@ -1052,4 +1055,115 @@ test("Goldman Sachs ETFs use the ordinary ETF verified distribution and close pa
     assert.equal(row.dividend_rate.kind,"ttm_distribution_yield");
     assert.ok(Math.abs(row.dividend_rate.rate-expected)<1e-10);
   }
+});
+
+test("different payment dates alone do not prove a multi-payment; extra evidence does", () => {
+  const rowsIn = [
+    { ex_date: "2026-05-06", amount: "0.10", payment_date: "2026-05-08" },
+    { ex_date: "2026-05-06", amount: "0.05", payment_date: "2026-05-20" },
+  ];
+  // No evidence: one flagged ambiguous row, never two bookable rows.
+  const bare = mergeDividends(null, { data: rowsIn, source: "Nasdaq official dividends", fetched_at: "2026-05-09T00:00:00.000Z" });
+  const bareRows = bare.dividends.data.filter((row) => row.ex_date === "2026-05-06");
+  assert.equal(bareRows.length, 1);
+  assert.equal(bareRows[0].ambiguous_amount, true);
+  assert.ok(bare.notes.some((note) => note.classification === "ambiguous_single_payment"));
+  // Distinct record dates are extra evidence of separate payments.
+  const evidenced = mergeDividends(null, {
+    data: rowsIn.map((row, i) => ({ ...row, record_date: i ? "2026-05-07" : "2026-05-06" })),
+    source: "Nasdaq official dividends", fetched_at: "2026-05-09T00:00:00.000Z",
+  });
+  const evRows = evidenced.dividends.data.filter((row) => row.ex_date === "2026-05-06");
+  assert.equal(evRows.length, 2);
+  assert.ok(evRows.every((row) => row.multi_payment === true && !row.ambiguous_amount));
+  assert.ok(evidenced.notes.some((note) => note.classification === "multi_payment" && note.evidence === "distinct_record_dates"));
+  // Prior snapshot carrying the same multi rows confirms stability.
+  const again = mergeDividends(evidenced.dividends, { data: rowsIn, source: "Nasdaq official dividends", fetched_at: "2026-05-10T00:00:00.000Z" });
+  const againRows = again.dividends.data.filter((row) => row.ex_date === "2026-05-06");
+  assert.equal(againRows.length, 2);
+  assert.ok(againRows.every((row) => row.multi_payment === true));
+  assert.ok(again.notes.some((note) => note.evidence === "prior_snapshot"));
+  // Distinct sources are evidence too.
+  const sourced = mergeDividends(null, {
+    data: [
+      { ex_date: "2026-05-06", amount: "0.10", payment_date: "2026-05-08", source: "Nasdaq official dividends" },
+      { ex_date: "2026-05-06", amount: "0.05", payment_date: "2026-05-20", source: "NEOS official Distribution History" },
+    ],
+    source: "Nasdaq official dividends", fetched_at: "2026-05-09T00:00:00.000Z",
+  });
+  assert.equal(sourced.dividends.data.filter((row) => row.ex_date === "2026-05-06" && row.multi_payment).length, 2);
+});
+
+test("same amount with a changed payment date is a date revision, jitter never duplicates", () => {
+  let merged = mergeDividends(null, {
+    data: [{ ex_date: "2026-05-06", amount: "0.10", payment_date: "2026-05-08" }],
+    source: "Nasdaq official dividends", fetched_at: "2026-05-09T00:00:00.000Z",
+  });
+  for (const pay of ["2026-05-20", "2026-05-08", "2026-05-20"]) {
+    merged = mergeDividends(merged.dividends, {
+      data: [{ ex_date: "2026-05-06", amount: "0.10", payment_date: pay }],
+      source: "Nasdaq official dividends", fetched_at: "2026-05-21T00:00:00.000Z",
+    });
+    const rows = merged.dividends.data.filter((row) => row.ex_date === "2026-05-06");
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].payment_date, pay);
+    assert.notEqual(rows[0].multi_payment, true);
+  }
+  // Both dates in one payload: still one row with the latest date.
+  const both = mergeDividends(null, {
+    data: [
+      { ex_date: "2026-05-06", amount: "0.10", payment_date: "2026-05-08" },
+      { ex_date: "2026-05-06", amount: "0.10", payment_date: "2026-05-20" },
+    ],
+    source: "Nasdaq official dividends", fetched_at: "2026-05-21T00:00:00.000Z",
+  });
+  const bothRows = both.dividends.data.filter((row) => row.ex_date === "2026-05-06");
+  assert.equal(bothRows.length, 1);
+  assert.equal(bothRows[0].payment_date, "2026-05-20");
+  assert.ok(both.notes.some((note) => note.kind === "payment_date_revision"));
+  // Amount jitter across runs stays one row and resolves ambiguity.
+  let jitter = mergeDividends(null, {
+    data: [
+      { ex_date: "2026-05-06", amount: "0.10", payment_date: "2026-05-08" },
+      { ex_date: "2026-05-06", amount: "0.12", payment_date: "2026-05-20" },
+    ],
+    source: "Nasdaq official dividends", fetched_at: "2026-05-21T00:00:00.000Z",
+  });
+  assert.equal(jitter.dividends.data[0].ambiguous_amount, true);
+  jitter = mergeDividends(jitter.dividends, {
+    data: [{ ex_date: "2026-05-06", amount: "0.10", payment_date: "2026-05-08" }],
+    source: "Nasdaq official dividends", fetched_at: "2026-05-22T00:00:00.000Z",
+  });
+  assert.equal(jitter.dividends.data.length, 1);
+  assert.notEqual(jitter.dividends.data[0].ambiguous_amount, true);
+});
+
+test("same ex date ambiguous nonzero amounts without history keep one flagged row", () => {
+  const merged = mergeDividends(null, {
+    data: [
+      { ex_date: "2026-05-06", amount: "0.10", payment_date: "2026-05-08" },
+      { ex_date: "2026-05-06", amount: "0.12", payment_date: "2026-05-08" },
+    ],
+    source: "Nasdaq official dividends",
+    fetched_at: "2026-05-09T00:00:00.000Z",
+  });
+  const rows = merged.dividends.data.filter((row) => row.ex_date === "2026-05-06");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].ambiguous_amount, true);
+  assert.deepEqual(rows[0].ambiguous_amounts.sort(), [0.1, 0.12]);
+});
+
+test("same ex date ambiguous amounts keep the previously known amount", () => {
+  const merged = mergeDividends(verifiedHistory, {
+    data: [
+      { ex_date: "2026-10-07", amount: "0.8823", payment_date: "2026-10-09" },
+      { ex_date: "2026-10-07", amount: "0.99", payment_date: "2026-10-09" },
+    ],
+    source: "Nasdaq official dividends",
+    fetched_at: "2026-11-10T00:00:00.000Z",
+  });
+  const rows = merged.dividends.data.filter((row) => row.ex_date === "2026-10-07");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].amount, 0.8823);
+  assert.equal(rows[0].ambiguous_amount, true);
 });

@@ -31,7 +31,8 @@ function easterSunday(year) {
 
 function regularHolidays(year) {
   return [
-    observed(year, 1, 1),
+    // NYSE does not close the prior Friday when New Year's Day falls on Saturday.
+    ...(weekday(`${year}-01-01`) === 6 ? [] : [observed(year, 1, 1)]),
     nthWeekday(year, 1, 1, 3),
     nthWeekday(year, 2, 1, 3),
     addDays(easterSunday(year), -2),

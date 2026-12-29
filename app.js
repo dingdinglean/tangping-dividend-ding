@@ -1,6 +1,6 @@
-import { configureMarketEndpoint, refreshSnapshot, fetchUsdCnyRate, fetchAlphaQuote, fetchAlphaDividends, fetchAlphaMonthlyAdjustedDividends, fetchAlphaOverviewDividend, wait } from "./market-data.js?v=7.7.13";
-import { latestCompletedUsTradingSession } from "./market-calendar.js?v=7.7.13";
-import { APP_VERSION } from "./pwa-release.js?v=7.7.13";
+import { configureMarketEndpoint, refreshSnapshot, fetchUsdCnyRate, fetchAlphaQuote, fetchAlphaDividends, fetchAlphaMonthlyAdjustedDividends, fetchAlphaOverviewDividend, wait } from "./market-data.js?v=7.7.14";
+import { latestCompletedUsTradingSession } from "./market-calendar.js?v=7.7.14";
+import { APP_VERSION } from "./pwa-release.js?v=7.7.14";
 
 const STORAGE_KEY = "tangping-dividend.v1";
 const DELETE_BACKUP_KEY = "tangping-dividend.backup-before-delete";
@@ -88,6 +88,7 @@ const expandedAssetIds = new Set();
 let selectedIncomeMonth = null;
 let selectedIncomeYear = null;
 let renderedIncomeCalendarYear = null;
+let renderedMarketSessionDate = null;
 let renderedTab = null;
 let renderedModalKey = "";
 let animatePageEntry = false;
@@ -534,7 +535,8 @@ function hasUsableClose(asset) {
 }
 
 function hasLatestValidPrice(asset) {
-  return hasUsableClose(asset) && priceDateOf(asset) === latestSessionDate();
+  return hasUsableClose(asset) && priceDateOf(asset) === latestSessionDate() &&
+    (asset.priceSource === "手动" || asset.priceSnapshotStatus !== "stale" && asset.priceSnapshotStatus !== "invalid");
 }
 
 function usesPriorClose(asset) {
@@ -591,6 +593,12 @@ function selectIncomeYear(year, now = new Date()) {
   return true;
 }
 
+// Recompute the UI on exchange-session rollover even when offline, auto refresh
+// fails, or iPhone resumes a suspended PWA. Never replace an open form.
+function refreshMarketSession() {
+  if (!modal && currentTab !== "settings" && renderedMarketSessionDate !== latestSessionDate()) render();
+}
+
 function applyManualPrice(asset, price) {
   const sessionDate = latestSessionDate();
   asset.currentPrice = number(price);
@@ -598,6 +606,7 @@ function applyManualPrice(asset, price) {
   asset.priceDate = sessionDate;
   asset.priceTradingDay = sessionDate;
   asset.priceSource = "手动";
+  asset.priceSnapshotStatus = null;
   asset.priceUpdatedAt = new Date().toISOString();
   asset.priceLastError = null;
 }
@@ -1331,6 +1340,7 @@ function getFreedomStatus(monthlyIncomeCny) {
 }
 
 function render() {
+  renderedMarketSessionDate = latestSessionDate();
   const app = document.querySelector("#app");
   const modalKey = modal ? `${modal.type}:${modal.transactionId || modal.assetId || ""}` : "";
   const modalScroll = modalKey === renderedModalKey ? app.querySelector(".modal")?.scrollTop || 0 : 0;
@@ -1549,6 +1559,7 @@ function priceStatusText(asset) {
   const amount = number(asset.currentPrice) > 0 ? money(number(asset.currentPrice), "USD") : "—";
   if (asset.priceSource === "手动" && hasUsableClose(asset)) return `手动价格 · ${dated} · ${amount}`;
   if (hasLatestValidPrice(asset)) return `收盘价 · ${dated} · ${amount}`;
+  if (hasUsableClose(asset) && priceDateOf(asset) === latestSessionDate()) return `收盘价待核验 · ${dated} · ${amount}`;
   if (hasUsableClose(asset)) return `沿用上一交易日收盘价 · ${dated} · ${amount} · 更新 ${formatUpdatedAt(asset.priceUpdatedAt)}`;
   return `数据截至 ${priceDateOf(asset) || "—"}`;
 }
@@ -2208,9 +2219,10 @@ async function updateAssetMarketData(asset, options = {}) {
         priceChange: knownFinite(quote.change),
         changePercent: knownFinite(quote.changePercent),
         priceHistory: Array.isArray(quote.history) ? quote.history : (asset.priceHistory || []),
+        priceSnapshotStatus: quote.snapshotStatus || (quote.refreshWarning ? "stale" : "valid"),
         priceLastError: quote.refreshWarning || null });
-      quoteOk = (quote.priceDate || quote.tradingDay) === latestSessionDate();
-      if (!quoteOk) asset.priceLastError = hasUsableClose(asset) ? "沿用上一交易日收盘价" : `数据截至 ${quote.priceDate || quote.tradingDay || "—"}`;
+      quoteOk = hasLatestValidPrice(asset);
+      if (!quoteOk) asset.priceLastError = quote.refreshWarning || (hasUsableClose(asset) ? "沿用上一交易日收盘价" : `数据截至 ${quote.priceDate || quote.tradingDay || "—"}`);
     } catch (error) {
       lastError = error;
       asset.priceLastError = error.message;
@@ -2623,11 +2635,14 @@ if (storageReadError) showToast("原有数据无法读取，已保护原始内�
 setTimeout(() => maybeAutoRefresh(), 350);
 function requestAutoRefresh() {
   refreshIncomeChartYear();
+  refreshMarketSession();
   lastAutoCheck = 0;
   if (autoCheckInProgress) { autoRefreshRequested = true; return; }
   maybeAutoRefresh();
 }
 window.addEventListener("online", requestAutoRefresh);
+window.addEventListener("offline", refreshMarketSession);
+window.addEventListener("pageshow", requestAutoRefresh);
 window.addEventListener("focus", requestAutoRefresh);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") requestAutoRefresh();
@@ -2635,5 +2650,6 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("resize", () => updateIncomeChartSelection({ animate: false }));
 setInterval(() => {
   refreshIncomeChartYear();
+  refreshMarketSession();
   maybeAutoRefresh();
 }, SNAPSHOT_POLL_MS);

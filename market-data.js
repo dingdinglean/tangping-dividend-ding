@@ -1,5 +1,5 @@
-import { githubPagesSnapshotMirror } from "./pwa-release.js?v=7.7.13";
-import { latestCompletedUsTradingSession, sessionDateFromTimestamp } from "./market-calendar.js?v=7.7.13";
+import { githubPagesSnapshotMirror } from "./pwa-release.js?v=7.7.14";
+import { latestCompletedUsTradingSession, sessionDateFromTimestamp } from "./market-calendar.js?v=7.7.14";
 
 const FX_PRIMARY = "https://api.frankfurter.dev/v2/rate/USD/CNY";
 const FX_BACKUP = "https://open.er-api.com/v6/latest/USD";
@@ -45,12 +45,20 @@ async function loadSnapshot(force = false) {
   return snapshotPromise;
 }
 export async function refreshSnapshot() { return (await loadSnapshot(true)).generatedAt; }
-export function parseSnapshot(snapshot, symbol, kind) { if (snapshot?.schemaVersion !== 2 || !snapshot.symbols) throw new Error("静态行情快照格式无效"); if (kind === "FX") { if (!validPrice(snapshot.fx?.rate) || !validDate(snapshot.fx?.fx_date)) throw new Error("USD/CNY 静态数据尚未生成"); return snapshot.fx; } const row = snapshot.symbols[symbol]; if (!row) throw new Error(`${symbol} 静态行情尚未生成`); const map = { PRICE: row.price, DIVIDENDS: row.dividends, DIVIDEND_RATE: row.dividend_rate }; if (!map[kind]) throw new Error(`${symbol} ${kind} 数据尚未生成`); return { ...map[kind], _status: kind === "PRICE" ? row.price_status : map[kind].status || "valid", _expectedDate: row.expected_price_date, _error: row.price_error || null }; }
+export function parseSnapshot(snapshot, symbol, kind, now = Date.now()) { if (snapshot?.schemaVersion !== 2 || !snapshot.symbols) throw new Error("静态行情快照格式无效"); if (kind === "FX") { if (!validPrice(snapshot.fx?.rate) || !validDate(snapshot.fx?.fx_date)) throw new Error("USD/CNY 静态数据尚未生成"); return snapshot.fx; } const row = snapshot.symbols[symbol]; if (!row) throw new Error(`${symbol} 静态行情尚未生成`); const map = { PRICE: row.price, DIVIDENDS: row.dividends, DIVIDEND_RATE: row.dividend_rate }; if (!map[kind]) throw new Error(`${symbol} ${kind} 数据尚未生成`); if (kind === "PRICE") {
+  // price_status is evidence at publication time, not a perpetual freshness flag.
+  // Re-evaluate even cached or offline snapshots against the current exchange clock.
+  const expected = latestCompletedUsTradingSession(now).date;
+  const record = map.PRICE;
+  const status = !validPrice(record.price) || !validDate(record.price_date) || record.price_date > expected
+    ? "invalid" : record.price_date === expected && row.price_status === "valid" ? "valid" : "stale";
+  return { ...record, _status: status, _expectedDate: expected, _error: row.price_error || (status !== "valid" ? `收盘日期未达有效交易日 ${expected}` : null) };
+} return { ...map[kind], _status: map[kind].status || "valid", _expectedDate: row.expected_price_date, _error: row.price_error || null }; }
 function optionalFinite(value) { if (value === null || value === undefined || value === "") return null; const number = Number(value); return Number.isFinite(number) ? number : null; }
-function quoteFromRecord(record) { return { price: Number(record.price), tradingDay: record.price_date, priceDate: record.price_date, source: record.source, fetchedAt: record.fetched_at, refreshWarning: record._status === "valid" ? null : "沿用上一交易日收盘价", change: optionalFinite(record.change), changePercent: optionalFinite(record.change_percent) }; }
+function quoteFromRecord(record) { return { price: Number(record.price), tradingDay: record.price_date, priceDate: record.price_date, source: record.source, fetchedAt: record.fetched_at, snapshotStatus: record._status, refreshWarning: record._status === "valid" ? null : record.price_date === record._expectedDate ? "收盘价待核验" : "沿用上一交易日收盘价", change: optionalFinite(record.change), changePercent: optionalFinite(record.change_percent) }; }
 // Nasdaq and Yahoo responses do not allow browser reads. The phone only
 // re-reads the static snapshot; Actions keeps those sources on the server.
-export async function fetchAlphaQuote(symbol) { const snapshot = await loadSnapshot(); const record = parseSnapshot(snapshot, symbol, "PRICE"); const expected = latestCompletedUsTradingSession().date; if (!validPrice(record.price) || !validDate(record.price_date) || record.price_date > expected) throw new Error(`${symbol} 收盘价或日期无效`); const quote = record.price_date === expected && record._status === "valid" ? quoteFromRecord(record) : quoteFromRecord({ ...record, _status: "stale" }); const history = snapshot.symbols?.[symbol]?.price_history; if (Array.isArray(history)) quote.history = history; return quote; }
+export async function fetchAlphaQuote(symbol) { const snapshot = await loadSnapshot(); const record = parseSnapshot(snapshot, symbol, "PRICE"); const expected = record._expectedDate; if (!validPrice(record.price) || !validDate(record.price_date) || record.price_date > expected) throw new Error(`${symbol} 收盘价或日期无效`); const quote = record.price_date === expected && record._status === "valid" ? quoteFromRecord(record) : quoteFromRecord({ ...record, _status: "stale" }); const history = snapshot.symbols?.[symbol]?.price_history; if (Array.isArray(history)) quote.history = history; return quote; }
 export function normalizeSnapshotDividends(data) {
   return (data || []).flatMap((item) => {
     if (item?.amount === null || item?.amount === undefined || String(item.amount).trim() === "") return [];

@@ -37,9 +37,12 @@ const fixture = {
 };
 const cny = value => new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY", maximumFractionDigits: 2 }).format(value);
 
-async function contextFor(browser, data = fixture, { clock = "2026-10-13T03:30:00Z", ...options } = {}) {
+async function contextFor(browser, data = fixture, { clock = "2026-10-13T03:30:00Z", online = true, ...options } = {}) {
   const context = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, timezoneId: "Asia/Shanghai", ...options });
-  await context.addInitScript(({data, clock}) => {
+  await context.addInitScript(({data, clock, online}) => {
+    // The app deliberately migrates old autoRefresh=false settings to true.
+    // Simulate network unavailability from the first app script, not that legacy flag.
+    if (!online) Object.defineProperty(window.navigator, "onLine", { configurable: true, get: () => false });
     const NativeDate = Date;
     window.__uiClock = clock;
     window.Date = class extends NativeDate {
@@ -50,14 +53,14 @@ async function contextFor(browser, data = fixture, { clock = "2026-10-13T03:30:0
       localStorage.setItem("tangping-dividend.v1", JSON.stringify(data));
       sessionStorage.setItem("ui-fixture-seeded", "1");
     }
-  }, { data, clock });
+  }, { data, clock, online });
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.goto(base);
   await page.waitForSelector(".chart-bars");
   // Finish startup synchronization before checking animated DOM nodes.
-  if (data.settings.autoRefresh !== false) await page.waitForFunction(() => JSON.parse(localStorage.getItem("tangping-dividend.v1")).settings.lastMarketRefreshMessage.startsWith("1/1"));
+  if (online && data.settings.autoRefresh !== false) await page.waitForFunction(() => JSON.parse(localStorage.getItem("tangping-dividend.v1")).settings.lastMarketRefreshMessage.startsWith("1/1"));
   return { context, page, errors };
 }
 
@@ -198,9 +201,9 @@ async function runUi(browser, engine) {
   } finally { await reduced.context.close(); }
 
   const rolloverFixture = structuredClone(fixture);
-  // Keep the October market fixture deliberately stale; test the calendar independently.
-  rolloverFixture.settings.autoRefresh = false;
-  const rollover = await contextFor(browser, rolloverFixture, { clock: "2026-12-31T15:59:59Z", viewport: { width: 320, height: 568 } });
+  // Keep the October market fixture deliberately stale. Simulate an offline
+  // resumed PWA, which must roll over the calendar independently of market/FX.
+  const rollover = await contextFor(browser, rolloverFixture, { clock: "2026-12-31T15:59:59Z", online: false, viewport: { width: 320, height: 568 } });
   try {
     const { page } = rollover;
     const chart = page.locator(".chart-card");
@@ -211,6 +214,8 @@ async function runUi(browser, engine) {
     const before = await annualReceived.getAttribute("data-count-value");
     const total = await allReceived.getAttribute("data-count-value");
     const ledger = await transactions();
+    assert.equal(await page.evaluate(()=>navigator.onLine),false);
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem("tangping-dividend.v1")).settings.exchangeRate),7);
     assert.ok(Number(before) > 0);
     // Beijing midnight while the page is still open, with no new snapshot.
     await page.evaluate(() => {
@@ -229,6 +234,10 @@ async function runUi(browser, engine) {
     await yearSelect.selectOption("2027");
     assert.equal(await annualReceived.getAttribute("data-count-value"), "0");
     assert.deepEqual(await transactions(), ledger);
+    const savedSettings = await page.evaluate(()=>JSON.parse(localStorage.getItem("tangping-dividend.v1")).settings);
+    assert.equal(savedSettings.exchangeRate,7);
+    assert.equal(savedSettings.exchangeRateUpdatedAt,rolloverFixture.settings.exchangeRateUpdatedAt);
+    assert.equal(savedSettings.lastMarketRefreshAt,rolloverFixture.settings.lastMarketRefreshAt);
     assert.deepEqual(rollover.errors, []);
     console.log(`PASS ${engine}: Beijing New Year rollover on focus, historic annual selection, 320px layout and unchanged ledger`);
   } finally { await rollover.context.close(); }
@@ -248,6 +257,21 @@ async function runUi(browser, engine) {
     assert.equal(await market.page.locator(".market-caption").innerText(), expectedCaption);
     for (const tab of ["portfolio", "home"]) await market.page.locator(`[data-tab="${tab}"]`).click();
     assert.equal(await market.page.locator(".market-caption").innerText(), expectedCaption);
+    // Simulate an iPhone resuming after a new cash session with the server unavailable.
+    // The cached price must be demoted immediately, while the existing ledger survives.
+    await market.page.locator('[data-tab="portfolio"]').click();
+    await market.page.waitForSelector(".asset-card-compact .price-state.fresh");
+    const priorLedger = await market.page.evaluate(()=>JSON.stringify(JSON.parse(localStorage.getItem("tangping-dividend.v1")).transactions));
+    await market.context.setOffline(true);
+    const afterNextSession = new Date(Date.parse(source.generatedAt) + 7 * 86400000).toISOString();
+    await market.page.evaluate(clock=>{window.__uiClock=clock;window.dispatchEvent(new Event("pageshow"));},afterNextSession);
+    await market.page.waitForSelector(".asset-card-compact .price-state.stale");
+    assert.equal(await market.page.locator(".asset-card-compact .price-state.fresh").count(),0);
+    const staleLedger = await market.page.evaluate(()=>JSON.stringify(JSON.parse(localStorage.getItem("tangping-dividend.v1")).transactions));
+    assert.equal(staleLedger,priorLedger);
+    await market.context.setOffline(false);
+    await market.page.evaluate(clock=>{window.__uiClock=clock;window.dispatchEvent(new Event("focus"));},source.generatedAt);
+    await market.page.waitForSelector(".asset-card-compact .price-state.fresh");
     assert.equal(saved.assets[0].manualDividendYieldPercent, 12);
     assert.equal(saved.transactions.find(tx => tx.id === "oct").netDividend, 40);
     assert.deepEqual(market.errors, []);

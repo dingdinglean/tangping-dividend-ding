@@ -1696,3 +1696,39 @@ test("a previously announced estimate does not auto-book when snapshot marks the
   a.run(`state.assets[0].remoteDividends=mergeSnapshotDividendHistory(state.assets[0].remoteDividends,[{exDate:"2026-08-25",paymentDate:"2026-09-10",amount:1,ambiguousAmount:true,canAutoCreate:false}]);syncDeclaredDividendTransactions(state.assets[0]);`);
   assert.equal(a.run('state.transactions.find(tx=>tx.type==="dividend").status'),"announced");
 });
+
+test("session rollover redraws price status offline without editing holdings or a draft", () => {
+  const a = homeMarketApp({ date: "2026-11-23", emptyHoldings: false });
+  a.run('currentTab="portfolio";renderedMarketSessionDate=latestSessionDate();let renders=0;render=()=>{renders++;renderedMarketSessionDate=latestSessionDate();};');
+  assert.match(a.run("renderAssetCard(calculatePortfolio().positions[0])"), /price-state fresh/);
+  const before = a.run("JSON.stringify(state.transactions)");
+  a.context.navigator.onLine = false;
+  a.context.latestCompletedUsTradingSession = () => ({date:"2026-11-24"});
+  a.run('modal={type:"asset"};refreshMarketSession()');
+  assert.equal(a.run("renders"), 0);
+  a.run('modal=null;refreshMarketSession()');
+  assert.equal(a.run("renders"), 1);
+  assert.match(a.run("renderAssetCard(calculatePortfolio().positions[0])"), /price-state stale/);
+  assert.equal(a.run("JSON.stringify(state.transactions)"), before);
+  assert.equal(a.run("state.assets[0].priceDate"), "2026-11-23");
+  a.run("refreshMarketSession()");
+  assert.equal(a.run("renders"), 1);
+});
+
+test("same-session stale publication is not advertised as normal or counted as a successful quote", async () => {
+  const a = homeMarketApp({date:"2026-11-23",emptyHoldings:false});
+  a.context.fetchAlphaQuote = async () => ({price:100,priceDate:"2026-11-23",tradingDay:"2026-11-23",source:"test close",snapshotStatus:"stale",refreshWarning:"沿用上一交易日收盘价"});
+  a.context.fetchAlphaDividends = async () => ({dividends:[{exDate:"2026-11-04",amount:.5}],source:"test dividends"});
+  a.context.fetchAlphaMonthlyAdjustedDividends = async () => { throw new Error("not needed"); };
+  a.context.fetchAlphaOverviewDividend = async () => ({dividendYield:.12,dataDate:"2026-10-31",coverage:"complete"});
+  const result = await a.run('updateAssetMarketData(state.assets[0],{automatic:true,snapshotChanged:true})');
+  assert.equal(result.quoteOk,false);
+  assert.equal(a.run("state.assets[0].priceSnapshotStatus"),"stale");
+  assert.match(a.run("renderAssetCard(calculatePortfolio().positions[0])"), /price-state stale/);
+  a.run("saveState()");
+  const restored = app(JSON.parse(a.storage.get("tangping-dividend.v1")), {now:"2026-11-24T01:30:00Z"});
+  restored.context.latestCompletedUsTradingSession = () => ({date:"2026-11-23"});
+  assert.equal(restored.run("hasLatestValidPrice(state.assets[0])"),false);
+  restored.run("applyManualPrice(state.assets[0],101)");
+  assert.equal(restored.run("hasLatestValidPrice(state.assets[0])"),true);
+});

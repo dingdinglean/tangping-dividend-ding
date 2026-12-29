@@ -98,3 +98,27 @@ test("snapshot revalidation bypasses CDN URLs, observes same-day publications, a
     assert.ok(urls.every(url=>url.includes("?snapshot=")));
   } finally {globalThis.fetch=original;reset();}
 });
+
+test("publication-time valid becomes stale after a later completed session without editing the cached snapshot", () => {
+  const saved = structuredClone(snapshot);
+  const row = saved.symbols.QQQI;
+  row.price.price_date = row.expected_price_date = "2026-12-24";
+  const before = JSON.stringify(saved);
+  for (const now of ["2026-12-24T18:00:00Z", "2026-12-25T23:00:00Z", "2026-12-27T20:00:00Z", "2026-12-28T20:59:00Z"]) {
+    const quote = parseSnapshot(saved, "QQQI", "PRICE", Date.parse(now));
+    assert.equal(quote._status, "valid", now);
+    assert.equal(quote._expectedDate, "2026-12-24", now);
+  }
+  const stale = parseSnapshot(saved, "QQQI", "PRICE", Date.parse("2026-12-28T21:00:00Z"));
+  assert.equal(stale._status, "stale");
+  assert.equal(stale._expectedDate, "2026-12-28");
+  assert.equal(stale.price_date, "2026-12-24");
+  assert.equal(JSON.stringify(saved), before);
+  row.price.price_date = "2026-12-29";
+  assert.equal(parseSnapshot(saved, "QQQI", "PRICE", Date.parse("2026-12-28T21:00:00Z"))._status, "invalid");
+  row.price.price_date = "2026-12-28";
+  row.price_status = "stale";
+  assert.equal(parseSnapshot(saved, "QQQI", "PRICE", Date.parse("2026-12-28T21:00:00Z"))._status, "stale");
+  row.price_status = "valid";
+  assert.equal(parseSnapshot(saved, "QQQI", "PRICE", Date.parse("2026-12-28T21:00:00Z"))._status, "valid");
+});

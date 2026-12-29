@@ -248,6 +248,21 @@ async function runUi(browser, engine) {
     assert.equal(await market.page.locator(".market-caption").innerText(), expectedCaption);
     for (const tab of ["portfolio", "home"]) await market.page.locator(`[data-tab="${tab}"]`).click();
     assert.equal(await market.page.locator(".market-caption").innerText(), expectedCaption);
+    // Simulate an iPhone resuming after a new cash session with the server unavailable.
+    // The cached price must be demoted immediately, while the existing ledger survives.
+    await market.page.locator('[data-tab="portfolio"]').click();
+    await market.page.waitForSelector(".asset-card-compact .price-state.fresh");
+    const priorLedger = await market.page.evaluate(()=>JSON.stringify(JSON.parse(localStorage.getItem("tangping-dividend.v1")).transactions));
+    await market.context.setOffline(true);
+    const afterNextSession = new Date(Date.parse(source.generatedAt) + 7 * 86400000).toISOString();
+    await market.page.evaluate(clock=>{window.__uiClock=clock;window.dispatchEvent(new Event("pageshow"));},afterNextSession);
+    await market.page.waitForSelector(".asset-card-compact .price-state.stale");
+    assert.equal(await market.page.locator(".asset-card-compact .price-state.fresh").count(),0);
+    const staleLedger = await market.page.evaluate(()=>JSON.stringify(JSON.parse(localStorage.getItem("tangping-dividend.v1")).transactions));
+    assert.equal(staleLedger,priorLedger);
+    await market.context.setOffline(false);
+    await market.page.evaluate(clock=>{window.__uiClock=clock;window.dispatchEvent(new Event("focus"));},source.generatedAt);
+    await market.page.waitForSelector(".asset-card-compact .price-state.fresh");
     assert.equal(saved.assets[0].manualDividendYieldPercent, 12);
     assert.equal(saved.transactions.find(tx => tx.id === "oct").netDividend, 40);
     assert.deepEqual(market.errors, []);

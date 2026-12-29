@@ -111,6 +111,10 @@ test("NYSE calendar uses New York close, weekends, holidays and early closes", (
   assert.equal(isUsTradingDay("2026-07-03"), false);
   assert.equal(isEarlyClose("2026-07-03"), false);
   assert.equal(isEarlyClose("2026-12-24"), true);
+  assert.equal(isUsTradingDay("2027-12-31"), true); // 2028 Jan 1 is Saturday.
+  assert.equal(isUsTradingDay("2028-01-01"), false);
+  assert.equal(isUsTradingDay("2023-01-02"), false); // Sunday New Year observed Monday.
+  assert.equal(latestCompletedUsTradingSession(Date.parse("2027-12-31T21:00:00Z")).date, "2027-12-31");
   assert.equal(isEarlyClose("2027-07-02"), false);
   assert.equal(isEarlyClose("2027-12-23"), true);
   assert.equal(isEarlyClose("2027-12-24"), false);
